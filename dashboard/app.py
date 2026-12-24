@@ -268,7 +268,7 @@ plt.rcParams.update({
 
 COLUMN_DISPLAY: Dict[str, str] = {
     "crop": "Crop", "state": "State", "season": "Season",
-    "crop_year": "Year", "area": "Area (Ha)",
+    "crop_year": "Year", "area": "District crop area (ha)",
     "yield": "Yield (q/ha)", "mean_temperature": "Avg Temp (\u00b0C)",
     "total_precipitation": "Season Rainfall (mm)",
     "mean_relative_humidity": "Humidity (%)",
@@ -299,14 +299,33 @@ def recolour_waterfall(fig) -> None:
         text.set_color(swap.get(to_hex(text.get_color()), text.get_color()))
 
 
+def same_selection(inputs: Dict[str, Any]) -> pd.DataFrame:
+    """Recorded harvests for the chosen crop, state and season."""
+    match = np.logical_and.reduce(
+        [dataset[k] == inputs.get(k) for k in ("crop", "state", "season")]
+    )
+    return dataset[match]
+
+
+def typical_area(inputs: Dict[str, Any]) -> float:
+    """Median district area for the selection, as on the project website.
+
+    The model learned from whole districts, so a farm-sized area makes it
+    underestimate yields.
+    """
+    if dataset is None:
+        return 1100.0  # median of the training data
+    rows = same_selection(inputs)
+    if rows.empty:
+        rows = dataset[dataset["crop"] == inputs.get("crop")]
+    return float((dataset if rows.empty else rows)["area"].median())
+
+
 def recorded_range_html(prediction: float, inputs: Dict[str, Any]) -> str:
     """Show the estimate against recorded yields for the same selection."""
     if dataset is None:
         return ""
-    match = np.logical_and.reduce(
-        [dataset[k] == inputs.get(k) for k in ("crop", "state", "season")]
-    )
-    yields = dataset.loc[match, "yield"]
+    yields = same_selection(inputs)["yield"]
     if len(yields) < 10:
         return (
             "<div><p>There are too few recorded harvests for this crop, state "
@@ -757,16 +776,17 @@ with st.sidebar:
         # ── Your Farm ──
         st.markdown("#### Your Farm")
 
-        area_val = st.number_input(
+        farm_area = st.number_input(
             "Area (Hectares)",
             min_value=0.1,
             max_value=10000.0,
             value=1.0,
             step=0.5,
             format="%.1f",
-            help="Total cultivated area of your farm",
+            help="Used to work out your total harvest. It does not change the "
+            "yield per hectare.",
         )
-        user_inputs["area"] = float(area_val)
+        user_inputs["area"] = typical_area(user_inputs)
 
         state_irr_avg = 40.0
         state_npk_avg = 120.0
@@ -925,13 +945,16 @@ with tab_predict:
                 f"{pretty(user_inputs.get('crop', 'N/A'))} \u00b7 "
                 f"{user_inputs.get('state', 'N/A')} \u00b7 "
                 f"{pretty(user_inputs.get('season', 'N/A'))} "
-                f"({season_text}) \u00b7 "
-                f"{float(user_inputs.get('area', 0)):,.1f}\u00a0ha"
+                f"({season_text})"
             )
+            harvest = prediction * farm_area
+            harvest_text = f"{harvest:,.{0 if harvest >= 100 else 1}f}"
             st.markdown(
                 f'<div class="yield-card"><div>'
-                f"<h2>{prediction:,.2f}</h2>"
+                f"<h2>{prediction:,.1f}</h2>"
                 f'<p class="unit">quintals per hectare</p>'
+                f'<p class="unit">About {harvest_text} quintals from '
+                f"{farm_area:,.1f}\u00a0ha</p>"
                 f'<p class="pick">{inputs_line}</p>'
                 f"<p>{source_badge}</p>"
                 f"{delta_html}"
@@ -1129,7 +1152,7 @@ with tab_predict:
                         else _source_badge_state()
                     )
                 elif col_name == "area":
-                    src = _source_badge_user()
+                    src = "Typical for this selection"
                 elif col_name in WEATHER_FEATURES:
                     src = (
                         "Forecast" if use_forecast else "Historical"
@@ -1167,7 +1190,7 @@ with tab_predict:
             "<div><h3>Choose the weather</h3><p>Use a past season from 1997 to "
             "2014, or a forecast for the next one.</p></div>"
             "<div><h3>Describe the crop</h3><p>Pick the crop, state and season, "
-            "then enter your farm's area.</p></div>"
+            "then your farm's area for the total harvest.</p></div>"
             "<div><h3>Press Predict Yield</h3><p>See the estimate next to recorded "
             "harvests, and what pushed it up or down.</p></div></div>",
             unsafe_allow_html=True,

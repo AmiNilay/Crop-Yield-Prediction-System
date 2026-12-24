@@ -8,7 +8,7 @@ Estimates the yield of 15 crops across 33 Indian states and union territories, i
 
 ## What it does
 
-You choose a crop, state, season, year and farm area. The app adds growing-season weather, irrigation and fertiliser figures for that state, and an XGBoost model returns a yield estimate.
+You choose a crop, state, season and year. The app adds the typical district crop area, growing-season weather, irrigation and fertiliser figures for that state, and an XGBoost model returns a yield estimate.
 
 - **Dashboard:** prediction, SHAP explanation, data charts and model accuracy, in four tabs.
 - **API:** 14 endpoints for predictions, weather, forecasts, risk and reference data.

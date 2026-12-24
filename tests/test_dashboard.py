@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import date
 
@@ -86,13 +87,36 @@ def test_explanation_is_exact_and_repeatable(app):
     values, table = explain()
     assert values["Baseline"] == "23.54 q/ha"
     predicted = values["Final Prediction"].split()[0]
-    assert f"<h2>{predicted}</h2>" in yield_cards(app)[0].value
+    assert f"<h2>{float(predicted):.1f}</h2>" in yield_cards(app)[0].value
     total = 23.54 + table["SHAP Value"].sum()
     assert total == pytest.approx(float(predicted), abs=0.05)
 
     again, table_again = explain()
     assert again == values
     assert table_again.equals(table)
+
+
+@pytest.mark.parametrize("crop, state, season", [
+    ("RICE", "Punjab", "KHARIF"),
+    ("POTATO", "West Bengal", "RABI"),
+    ("SUNFLOWER", "Karnataka", "RABI"),
+])
+def test_matches_the_website(app, crop, state, season):
+    text = (wd.PROJECT_ROOT / "docs" / "site-data.js").read_text("utf-8")
+    site = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    estimate = site["combos"][crop][state][season][3]
+
+    for label, value in (("Crop", crop), ("State", state), ("Season", season)):
+        next(s for s in app.selectbox if s.label == label).set_value(value)
+    click_predict(app)
+    assert f"<h2>{estimate:,.1f}</h2>" in yield_cards(app)[0].value
+
+    # Farm area only changes the total harvest.
+    next(n for n in app.number_input if n.label.startswith("Area")).set_value(20.0)
+    click_predict(app)
+    card = yield_cards(app)[0].value
+    assert f"<h2>{estimate:,.1f}</h2>" in card
+    assert "from 20.0" in card
 
 
 def test_reloads_when_files_change_under_a_running_process(app, monkeypatch):
