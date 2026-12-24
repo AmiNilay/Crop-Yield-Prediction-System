@@ -5,22 +5,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import joblib
+import pandas as pd
 import xgboost as xgb
 
 MODELS_DIR = Path("models")
 
 # Load preprocessor
 pp = joblib.load(str(MODELS_DIR / "preprocessor.pkl"))
-pp_features = pp.transform(
-    __import__("pandas").DataFrame(
-        columns=[
-            "crop", "state", "season", "crop_year", "area",
-            "mean_temperature", "total_precipitation",
-            "mean_relative_humidity", "mean_solar_radiation",
-            "irrigation_coverage_pct", "npk_consumption_kg_per_ha",
-        ]
-    )
-)
+sample = {
+    "crop": "RICE", "state": "Punjab", "season": "KHARIF",
+    "crop_year": 2014, "area": 1.0,
+    "mean_temperature": 25.0, "total_precipitation": 700.0,
+    "mean_relative_humidity": 50.0, "mean_solar_radiation": 17.0,
+    "irrigation_coverage_pct": 90.0, "npk_consumption_kg_per_ha": 200.0,
+}
+pp_features = pp.transform(pd.DataFrame([sample]))
 n_preprocessor = pp_features.shape[1] if hasattr(pp_features, "shape") else 0
 
 # Load model

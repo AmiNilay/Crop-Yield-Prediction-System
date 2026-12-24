@@ -70,6 +70,11 @@ from src.components.fertilizer_data import (
     get_fertilizer_for_state,
     enrich_dataframe_with_fertilizer,
 )
+from src.utils.evaluation import (
+    per_crop_metrics,
+    regression_metrics,
+    split_train_test,
+)
 from src.utils.geo_coords import get_coordinates
 
 HAS_XGB: bool
@@ -118,20 +123,21 @@ st.set_page_config(
 st.markdown(
     """
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
 <style>
-    .stApp { background-color: #0c1a0c; }
+    .stApp { background-color: #0f2a1f; }
     section[data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #142014 0%, #0c180c 100%);
+        background: linear-gradient(180deg, #173a2b 0%, #0f2a1f 100%);
         border-right: 1px solid rgba(200,230,201,0.07);
     }
     h1,h2,h3,h4,h5,h6 {
-        font-family: 'DM Serif Display', Georgia, serif !important;
+        font-family: 'Anek Latin', sans-serif !important;
         color: #e8f5e9 !important;
     }
-    p,li,span,label,.stMarkdown,.stCaption {
-        font-family: 'Source Serif 4', Georgia, serif;
-        color: #c8e6c9;
+    h1,h2,h3 { font-stretch: 112%; font-weight: 700 !important; }
+    p,li,label,.stMarkdown,.stCaption {
+        font-family: 'Anek Latin', sans-serif;
+        color: #e3ede4;
     }
     [data-testid="stMetric"] {
         background: rgba(255,255,255,0.025);
@@ -140,22 +146,23 @@ st.markdown(
         padding: 1.1rem 1.3rem;
     }
     [data-testid="stMetricValue"] {
-        font-family: 'DM Serif Display', serif !important;
-        color: #f9a825 !important;
+        font-size: 1.55rem !important;
+        font-family: 'Anek Latin', sans-serif !important;
+        color: #f7a823 !important;
     }
     [data-testid="stMetricLabel"] {
-        font-family: 'Source Serif 4', serif !important;
+        font-family: 'Anek Latin', sans-serif !important;
         color: #a5d6a7 !important;
     }
     .stTabs [data-baseweb="tab-list"] { gap: 2rem; }
     .stTabs [data-baseweb="tab"] {
-        font-family: 'Source Serif 4', serif;
+        font-family: 'Anek Latin', sans-serif;
         color: #81c784;
         padding: 0.6rem 1rem;
     }
     .stTabs [aria-selected="true"] {
-        color: #f9a825 !important;
-        border-bottom-color: #f9a825 !important;
+        color: #f7a823 !important;
+        border-bottom-color: #f7a823 !important;
     }
     .yield-card {
         background: linear-gradient(135deg, rgba(56,142,60,0.12) 0%, rgba(27,94,32,0.08) 100%);
@@ -167,7 +174,7 @@ st.markdown(
     }
     .yield-card h2 {
         font-size: 3.2rem !important;
-        color: #f9a825 !important;
+        color: #f7a823 !important;
         margin-bottom: 0 !important;
     }
     .yield-card p {
@@ -201,7 +208,7 @@ st.markdown(
     .risk-LOW { background: rgba(76,175,80,0.15); color: #a5d6a7; border: 1px solid rgba(76,175,80,0.2); }
     .risk-OPTIMAL { background: rgba(76,175,80,0.1); color: #81c784; border: 1px solid rgba(76,175,80,0.15); }
     hr { border-color: rgba(200,230,201,0.08) !important; }
-    .stAlert { font-family: 'Source Serif 4', serif; }
+    .stAlert { font-family: 'Anek Latin', sans-serif; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -209,10 +216,10 @@ st.markdown(
 
 plt.style.use("dark_background")
 plt.rcParams.update({
-    "figure.facecolor": "#0c1a0c", "axes.facecolor": "#142014",
-    "axes.edgecolor": "#2e4a2e", "text.color": "#c8e6c9",
-    "axes.labelcolor": "#c8e6c9", "xtick.color": "#81c784",
-    "ytick.color": "#81c784", "grid.color": "#1e3a1e", "font.family": "serif",
+    "figure.facecolor": "#0f2a1f", "axes.facecolor": "#173a2b",
+    "axes.edgecolor": "#28513e", "text.color": "#e3ede4",
+    "axes.labelcolor": "#e3ede4", "xtick.color": "#81c784",
+    "ytick.color": "#81c784", "grid.color": "#28513e", "font.family": "sans-serif",
 })
 
 
@@ -446,12 +453,8 @@ def load_shap_explainer():
 @st.cache_data
 def load_dataset():
     """Load dataset for Data Insights tab. Returns None if unavailable (cloud-safe)."""
-    search_paths = [
-        DATA_RAW_DIR / "crop_production_india.csv",
-        DATA_PROC_DIR / "train.csv",
-        PROJECT_ROOT / "data" / "raw" / "crop_production_india.csv",
-        PROJECT_ROOT / "data" / "processed" / "train.csv",
-    ]
+    # Only the full dataset: the held-out split depends on its row order.
+    search_paths = [DATA_RAW_DIR / "crop_production_india.csv"]
     for path in search_paths:
         if path.exists():
             try:
@@ -528,98 +531,37 @@ def predict_yield(booster, preprocessor, input_df, feature_names):
 
 
 def compute_evaluation_metrics():
-    """Compute model evaluation metrics. Returns None if dataset unavailable (cloud-safe)."""
+    """Score the model on the rows held out from training.
+
+    Returns None if the model or dataset is unavailable.
+    """
     try:
         schema_local = load_schema()
         preprocessor_local = load_preprocessor()
         booster_local = load_booster()
-        if not all((schema_local, preprocessor_local, booster_local)):
+        df = load_dataset()
+        if df is None or not all((schema_local, preprocessor_local, booster_local)):
             return None
-        feat_cols = schema_local["feature_columns"]
-        out_names = schema_local.get("output_feature_names", [])
-        crop_col_local = schema_local.get("crop_column")
-        df = None
-        source_name = ""
-        search_paths = [
-            (DATA_PROC_DIR / "test.csv", "test.csv"),
-            (DATA_PROC_DIR / "train.csv", "train.csv"),
-            (DATA_RAW_DIR / "crop_production_india.csv", "crop_production_india.csv"),
-            (PROJECT_ROOT / "data" / "processed" / "test.csv", "test.csv"),
-            (PROJECT_ROOT / "data" / "processed" / "train.csv", "train.csv"),
-            (PROJECT_ROOT / "data" / "raw" / "crop_production_india.csv", "crop_production_india.csv"),
-        ]
-        for p, csv_name in search_paths:
-            if p.exists():
-                candidate = pd.read_csv(p)
-                candidate = clean_columns(candidate)
-                if "state" in candidate.columns:
-                    for enrich_fn, feat in [
-                        (enrich_dataframe_with_weather, WEATHER_FEATURES),
-                        (enrich_dataframe_with_irrigation, IRRIGATION_FEATURE),
-                        (enrich_dataframe_with_fertilizer, FERTILIZER_FEATURE),
-                    ]:
-                        need = feat if isinstance(feat, str) else [c for c in feat if c not in candidate.columns]
-                        if need:
-                            try:
-                                candidate = enrich_fn(candidate, state_col="state")
-                            except Exception:
-                                pass
-                if (
-                    len(candidate) > 5
-                    and "yield" in candidate.columns
-                    and all(c in candidate.columns for c in feat_cols)
-                ):
-                    df = candidate
-                    source_name = csv_name
-                    break
-        if df is None:
-            return None
-        from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-        X_raw = df[feat_cols]
-        y_true = df["yield"].values.astype(np.float64)
-        X_t = preprocessor_local.transform(X_raw)
+        _, test_df = split_train_test(df)
+        y_true = test_df["yield"].to_numpy(dtype=np.float64)
+        X_t = preprocessor_local.transform(test_df[schema_local["feature_columns"]])
         if hasattr(X_t, "toarray"):
             X_t = X_t.toarray()
-        X_arr = np.asarray(X_t, dtype=np.float32)
-        dmat = xgb.DMatrix(X_arr, feature_names=out_names or None)
-        y_pred = booster_local.predict(dmat).astype(np.float64)
-        rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
-        r2 = float(r2_score(y_true, y_pred))
-        mae = float(mean_absolute_error(y_true, y_pred))
-        mask = y_true > 0.01
-        mape = (
-            float(np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100)
-            if mask.any()
-            else 0.0
+        dmat = xgb.DMatrix(
+            np.asarray(X_t, dtype=np.float32),
+            feature_names=schema_local.get("output_feature_names") or None,
         )
-        per_crop = {}
-        if crop_col_local and crop_col_local in df.columns:
-            for cn in sorted(df[crop_col_local].dropna().unique()):
-                cm = df[crop_col_local].values == cn
-                n = int(cm.sum())
-                if n < 2:
-                    per_crop[cn] = {"n": n, "rmse": None, "mae": None, "r2": None}
-                    continue
-                yt, yp = y_true[cm], y_pred[cm]
-                per_crop[cn] = {
-                    "n": n,
-                    "rmse": round(float(np.sqrt(mean_squared_error(yt, yp))), 4),
-                    "mae": round(float(mean_absolute_error(yt, yp)), 4),
-                    "r2": round(float(r2_score(yt, yp)), 4),
-                }
+        y_pred = booster_local.predict(dmat).astype(np.float64)
         return {
-            "rmse": round(rmse, 4),
-            "r2": round(r2, 4),
-            "mae": round(mae, 4),
-            "mape": round(mape, 2),
-            "n_samples": int(len(y_true)),
-            "data_source": source_name,
+            **regression_metrics(y_true, y_pred),
+            "n_samples": len(y_true),
             "y_true": y_true.tolist(),
             "y_pred": y_pred.tolist(),
-            "per_crop": per_crop,
+            "per_crop": per_crop_metrics(test_df["crop"], y_true, y_pred),
         }
-    except Exception:
+    except Exception as exc:
+        print(f"[ERROR] Could not compute metrics: {exc}")
         return None
 
 
@@ -976,10 +918,19 @@ with tab_predict:
                     "\U0001f52e Forecast" if use_forecast else "\U0001f570\ufe0f Historical"
                 )
 
+                crop_name = str(user_inputs.get("crop", "N/A"))
+                inputs_line = (
+                    f"{crop_name} \u00b7 {user_inputs.get('state', 'N/A')} \u00b7 "
+                    f"{user_inputs.get('season', 'N/A')} "
+                    f"{int(user_inputs.get('crop_year', 0))} \u00b7 "
+                    f"{float(user_inputs.get('area', 0)):,.1f} ha"
+                )
+
                 st.markdown(
                     f'<div class="yield-card">'
                     f"<h2>{prediction:,.2f}</h2>"
-                    f"<p>Quintal / Hectare</p>"
+                    f"<p>quintals per hectare</p>"
+                    f'<p style="font-size:1rem;">{inputs_line}</p>'
                     f"{delta_html}"
                     f'<p style="font-size:0.8rem;opacity:0.6;'
                     f'margin-top:0.5rem;">{source_badge}</p>'
@@ -987,13 +938,6 @@ with tab_predict:
                     unsafe_allow_html=True,
                 )
 
-                crop_name = str(user_inputs.get("crop", "N/A"))
-                state_name_full = str(user_inputs.get("state", "N/A"))
-                st.metric("Crop", crop_name)
-                st.metric("State", state_name_full, help=state_name_full)
-                st.metric("Season", str(user_inputs.get("season", "N/A")))
-                st.metric("Year", str(int(user_inputs.get("crop_year", 0))))
-                st.metric("Area", f"{float(user_inputs.get('area', 0)):,.1f} Ha")
 
             with col_right:
                 crop_upper = crop_name.upper()
@@ -1007,7 +951,7 @@ with tab_predict:
                         value=round(prediction, 2),
                         number={
                             "suffix": " q/ha",
-                            "font": {"size": 30, "color": "#f9a825"},
+                            "font": {"size": 30, "color": "#f7a823"},
                         },
                         gauge={
                             "axis": {
@@ -1016,8 +960,8 @@ with tab_predict:
                                 "tickcolor": "#4a7c59",
                                 "dtick": gauge_max / 5,
                             },
-                            "bar": {"color": "#f9a825", "thickness": 0.35},
-                            "bgcolor": "#142014",
+                            "bar": {"color": "#f7a823", "thickness": 0.35},
+                            "bgcolor": "#173a2b",
                             "borderwidth": 0,
                             "steps": [
                                 {
@@ -1041,7 +985,7 @@ with tab_predict:
                     height=350,
                     margin=dict(t=60, b=20, l=30, r=30),
                     paper_bgcolor="rgba(0,0,0,0)",
-                    font={"family": "Source Serif 4, serif", "color": "#c8e6c9"},
+                    font={"family": "Anek Latin, sans-serif", "color": "#e3ede4"},
                 )
                 st.plotly_chart(fig_gauge, width="stretch")
 
@@ -1066,7 +1010,7 @@ with tab_predict:
                             f"{conf_icon} Confidence: "
                             f"{fc.get('forecast_confidence', 'N/A')} "
                             f"\u00b7 Coverage: {fc.get('coverage_pct', 0):.0f}% "
-                            f"(share of forecast days with valid ensemble data) "
+                            f"(share of the 180-day forecast that falls in this season) "
                             f"\u00b7 Horizon: "
                             f"{fc.get('forecast_horizon_days', 0)} days "
                             f"\u00b7 Source: Open-Meteo (CC-BY 4.0)"
@@ -1088,7 +1032,7 @@ with tab_predict:
                                 else None
                             ),
                             delta_color="inverse" if td > 2 else "normal",
-                            help="Temperature \u00b1 ensemble std deviation",
+                            help="Temperature \u00b1 variation over the season",
                         )
 
                         rv = fc["total_precipitation"]
@@ -1101,7 +1045,7 @@ with tab_predict:
                                 f"{rd:+.0f}mm vs hist" if abs(rd) > 50 else None
                             ),
                             delta_color="off",
-                            help="Annualized precipitation \u00b1 ensemble std deviation",
+                            help="Annualized precipitation \u00b1 variation over the season",
                         )
 
                         hv = fc["mean_relative_humidity"]
@@ -1113,7 +1057,7 @@ with tab_predict:
                             delta=(
                                 f"{hd:+.1f}% vs hist" if abs(hd) > 2 else None
                             ),
-                            help="Relative humidity \u00b1 ensemble std deviation",
+                            help="Relative humidity \u00b1 variation over the season",
                         )
 
                         sv = fc["mean_solar_radiation"]
@@ -1125,7 +1069,7 @@ with tab_predict:
                             delta=(
                                 f"{sd:+.1f} vs hist" if abs(sd) > 0.5 else None
                             ),
-                            help="Shortwave irradiance \u00b1 ensemble std deviation",
+                            help="Shortwave irradiance \u00b1 variation over the season",
                         )
 
                     else:
@@ -1369,7 +1313,7 @@ with tab_shap:
                             color_continuous_scale=[
                                 "#1b5e20",
                                 "#66bb6a",
-                                "#f9a825",
+                                "#f7a823",
                             ],
                         )
                         fig_bar.update_layout(
@@ -1378,14 +1322,14 @@ with tab_shap:
                             paper_bgcolor="rgba(0,0,0,0)",
                             plot_bgcolor="rgba(0,0,0,0)",
                             font={
-                                "family": "Source Serif 4, serif",
-                                "color": "#c8e6c9",
+                                "family": "Anek Latin, sans-serif",
+                                "color": "#e3ede4",
                             },
                             coloraxis_showscale=False,
                             xaxis_title="|SHAP value|",
                             yaxis_title="",
                         )
-                        fig_bar.update_xaxes(gridcolor="#1e3a1e")
+                        fig_bar.update_xaxes(gridcolor="#28513e")
                         fig_bar.update_yaxes(gridcolor="rgba(0,0,0,0)")
                         st.plotly_chart(fig_bar, width="stretch")
                     except Exception as exc:
@@ -1467,7 +1411,7 @@ with tab_data:
                     color_continuous_scale=[
                         "#1b5e20",
                         "#66bb6a",
-                        "#f9a825",
+                        "#f7a823",
                     ],
                 )
                 fig_crop.update_layout(
@@ -1476,11 +1420,11 @@ with tab_data:
                     paper_bgcolor="rgba(0,0,0,0)",
                     plot_bgcolor="rgba(0,0,0,0)",
                     font={
-                        "family": "Source Serif 4, serif",
-                        "color": "#c8e6c9",
+                        "family": "Anek Latin, sans-serif",
+                        "color": "#e3ede4",
                     },
                     coloraxis_showscale=False,
-                    xaxis=dict(gridcolor="#1e3a1e", title="Yield (q/ha)"),
+                    xaxis=dict(gridcolor="#28513e", title="Yield (q/ha)"),
                     yaxis=dict(gridcolor="rgba(0,0,0,0)", title=""),
                 )
                 st.plotly_chart(fig_crop, width="stretch")
@@ -1509,7 +1453,7 @@ with tab_data:
                     color_discrete_sequence=[
                         "#1b5e20",
                         "#66bb6a",
-                        "#f9a825",
+                        "#f7a823",
                     ],
                 )
                 fig_state.update_layout(
@@ -1518,11 +1462,11 @@ with tab_data:
                     paper_bgcolor="rgba(0,0,0,0)",
                     plot_bgcolor="rgba(0,0,0,0)",
                     font={
-                        "family": "Source Serif 4, serif",
-                        "color": "#c8e6c9",
+                        "family": "Anek Latin, sans-serif",
+                        "color": "#e3ede4",
                     },
                     coloraxis_showscale=False,
-                    xaxis=dict(gridcolor="#1e3a1e", title="Yield (q/ha)"),
+                    xaxis=dict(gridcolor="#28513e", title="Yield (q/ha)"),
                     yaxis=dict(gridcolor="rgba(0,0,0,0)", title=""),
                 )
                 st.plotly_chart(fig_state, width="stretch")
@@ -1535,7 +1479,7 @@ with tab_data:
                     x="crop_year",
                     y=target_col,
                     markers=True,
-                    color_discrete_sequence=["#f9a825"],
+                    color_discrete_sequence=["#f7a823"],
                 )
                 fig_trend.update_layout(
                     height=300,
@@ -1543,11 +1487,11 @@ with tab_data:
                     paper_bgcolor="rgba(0,0,0,0)",
                     plot_bgcolor="rgba(0,0,0,0)",
                     font={
-                        "family": "Source Serif 4, serif",
-                        "color": "#c8e6c9",
+                        "family": "Anek Latin, sans-serif",
+                        "color": "#e3ede4",
                     },
-                    xaxis=dict(gridcolor="#1e3a1e", title="Year"),
-                    yaxis=dict(gridcolor="#1e3a1e", title="Mean Yield (q/ha)"),
+                    xaxis=dict(gridcolor="#28513e", title="Year"),
+                    yaxis=dict(gridcolor="#28513e", title="Mean Yield (q/ha)"),
                 )
                 st.plotly_chart(fig_trend, width="stretch")
 
@@ -1571,11 +1515,11 @@ with tab_data:
                     paper_bgcolor="rgba(0,0,0,0)",
                     plot_bgcolor="rgba(0,0,0,0)",
                     font={
-                        "family": "Source Serif 4, serif",
-                        "color": "#c8e6c9",
+                        "family": "Anek Latin, sans-serif",
+                        "color": "#e3ede4",
                     },
-                    xaxis=dict(gridcolor="#1e3a1e", title="Yield (q/ha)"),
-                    yaxis=dict(gridcolor="#1e3a1e", title="Count"),
+                    xaxis=dict(gridcolor="#28513e", title="Yield (q/ha)"),
+                    yaxis=dict(gridcolor="#28513e", title="Count"),
                     bargap=0.05,
                 )
                 st.plotly_chart(fig_hist, width="stretch")
@@ -1617,11 +1561,11 @@ with tab_data:
                         paper_bgcolor="rgba(0,0,0,0)",
                         plot_bgcolor="rgba(0,0,0,0)",
                         font={
-                            "family": "Source Serif 4, serif",
-                            "color": "#c8e6c9",
+                            "family": "Anek Latin, sans-serif",
+                            "color": "#e3ede4",
                         },
-                        xaxis=dict(gridcolor="#1e3a1e"),
-                        yaxis=dict(gridcolor="#1e3a1e"),
+                        xaxis=dict(gridcolor="#28513e"),
+                        yaxis=dict(gridcolor="#28513e"),
                         legend=dict(bgcolor="rgba(0,0,0,0)"),
                     )
                     st.plotly_chart(fig_wx, width="stretch")
@@ -1653,12 +1597,12 @@ with tab_data:
                         paper_bgcolor="rgba(0,0,0,0)",
                         plot_bgcolor="rgba(0,0,0,0)",
                         font={
-                            "family": "Source Serif 4, serif",
-                            "color": "#c8e6c9",
+                            "family": "Anek Latin, sans-serif",
+                            "color": "#e3ede4",
                         },
                         coloraxis_showscale=False,
                         xaxis=dict(
-                            gridcolor="#1e3a1e",
+                            gridcolor="#28513e",
                             title="Irrigation (%)",
                             range=[0, 100],
                         ),
@@ -1693,11 +1637,11 @@ with tab_data:
                         paper_bgcolor="rgba(0,0,0,0)",
                         plot_bgcolor="rgba(0,0,0,0)",
                         font={
-                            "family": "Source Serif 4, serif",
-                            "color": "#c8e6c9",
+                            "family": "Anek Latin, sans-serif",
+                            "color": "#e3ede4",
                         },
                         coloraxis_showscale=False,
-                        xaxis=dict(gridcolor="#1e3a1e", title="NPK (kg/ha)"),
+                        xaxis=dict(gridcolor="#28513e", title="NPK (kg/ha)"),
                         yaxis=dict(gridcolor="rgba(0,0,0,0)", title=""),
                     )
                     st.plotly_chart(fig_fert, width="stretch")
@@ -1786,7 +1730,12 @@ with tab_info:
     if METRICS_OK and metrics:
         st.markdown(
             f"##### Evaluation Metrics "
-            f"*(on {metrics['data_source']}, n={metrics['n_samples']})*"
+            f"*({metrics['n_samples']:,} records held out from training)*"
+        )
+        st.caption(
+            "Overall R\u00b2 is high mainly because crops differ widely in yield. "
+            "The per-crop R\u00b2 below shows how well the model separates good "
+            "and poor yields of the same crop."
         )
         mc1, mc2, mc3, mc4 = st.columns(4)
         mc1.metric("RMSE", f"{metrics['rmse']:.2f} q/ha")
@@ -1801,9 +1750,9 @@ with tab_info:
                 {
                     "Crop": cn,
                     "N": cm["n"],
-                    "RMSE": f"{cm['rmse']:.2f}" if cm["rmse"] else "\u2014",
-                    "MAE": f"{cm['mae']:.2f}" if cm["mae"] else "\u2014",
-                    "R\u00b2": f"{cm['r2']:.4f}" if cm["r2"] else "\u2014",
+                    "RMSE": f"{cm['rmse']:.2f}",
+                    "MAE": f"{cm['mae']:.2f}",
+                    "R\u00b2": f"{cm['r2']:.4f}",
                 }
                 for cn, cm in per_crop_data.items()
             ]
@@ -1842,7 +1791,7 @@ with tab_info:
                     y=[v_min - margin, v_max + margin],
                     mode="lines",
                     line=dict(
-                        color="#f9a825", dash="dash", width=1.5
+                        color="#f7a823", dash="dash", width=1.5
                     ),
                     name="Perfect fit",
                 )
@@ -1853,12 +1802,12 @@ with tab_info:
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font={
-                    "family": "Source Serif 4, serif",
-                    "color": "#c8e6c9",
+                    "family": "Anek Latin, sans-serif",
+                    "color": "#e3ede4",
                 },
-                xaxis=dict(gridcolor="#1e3a1e", title="Actual (q/ha)"),
+                xaxis=dict(gridcolor="#28513e", title="Actual (q/ha)"),
                 yaxis=dict(
-                    gridcolor="#1e3a1e", title="Predicted (q/ha)"
+                    gridcolor="#28513e", title="Predicted (q/ha)"
                 ),
                 legend=dict(bgcolor="rgba(0,0,0,0)"),
             )
@@ -1878,7 +1827,7 @@ with tab_info:
             fig_resid.add_vline(
                 x=0,
                 line_dash="dash",
-                line_color="#f9a825",
+                line_color="#f7a823",
                 line_width=1.5,
             )
             fig_resid.update_layout(
@@ -1887,13 +1836,13 @@ with tab_info:
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font={
-                    "family": "Source Serif 4, serif",
-                    "color": "#c8e6c9",
+                    "family": "Anek Latin, sans-serif",
+                    "color": "#e3ede4",
                 },
                 xaxis=dict(
-                    gridcolor="#1e3a1e", title="Residual (q/ha)"
+                    gridcolor="#28513e", title="Residual (q/ha)"
                 ),
-                yaxis=dict(gridcolor="#1e3a1e", title="Count"),
+                yaxis=dict(gridcolor="#28513e", title="Count"),
                 bargap=0.05,
                 showlegend=False,
             )
@@ -1921,7 +1870,7 @@ with tab_info:
             | Feature | Source | License |
             |---------|--------|---------|
             | Crop yields | Kaggle "Crop Production in India" (246K, sampled 50K) | CC0 |
-            | Historical weather | NASA POWER API (year-specific, 538 cache) | Public Domain |
+            | Historical weather | NASA POWER API (calendar-year averages per state) | Public Domain |
             | Seasonal forecast | Open-Meteo Seasonal Forecast (ECMWF SEAS5) | CC-BY 4.0 |
             | Irrigation | Agriculture Census 2015-16 | Govt. of India |
             | NPK Fertilizer | Dept. of Fertilizers, MoCF | Govt. of India |

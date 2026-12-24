@@ -1,5 +1,5 @@
 {
-  "model_version": "1.0.0",
+  "model_version": "3.2.0",
   "created_at": "2026-08-02T08:13:43Z",
   "model_type": "XGBRegressor",
   "framework": "xgboost 3.2.0",
@@ -24,7 +24,151 @@
       "mape": 40.84
     },
     "grid_search_cv": 3,
-    "grid_search_best_score": 0.9051
+    "grid_search_best_score": 0.9051,
+    "baseline": {
+      "description": "average yield of the same crop, state and season",
+      "rmse": 13.4287,
+      "mae": 5.7437,
+      "r2": 0.8966,
+      "mape": 34.31
+    },
+    "n_train": 40000,
+    "n_test": 10000,
+    "split": "80/20 stratified by crop (seed=42), as in training",
+    "per_crop": {
+      "ARHAR/TUR": {
+        "n": 572,
+        "mean_yield": 7.8,
+        "rmse": 3.7191,
+        "mae": 2.8597,
+        "r2": -0.0307,
+        "mape": 56.44
+      },
+      "DRY CHILLIES": {
+        "n": 506,
+        "mean_yield": 12.43,
+        "rmse": 6.9939,
+        "mae": 4.3102,
+        "r2": 0.5123,
+        "mape": 47.33
+      },
+      "GRAM": {
+        "n": 564,
+        "mean_yield": 8.12,
+        "rmse": 2.8633,
+        "mae": 2.2405,
+        "r2": 0.1775,
+        "mape": 37.01
+      },
+      "GROUNDNUT": {
+        "n": 672,
+        "mean_yield": 11.73,
+        "rmse": 4.1225,
+        "mae": 3.0721,
+        "r2": 0.3135,
+        "mape": 32.02
+      },
+      "JOWAR": {
+        "n": 557,
+        "mean_yield": 9.97,
+        "rmse": 4.437,
+        "mae": 3.3805,
+        "r2": 0.2035,
+        "mape": 49.3
+      },
+      "MAIZE": {
+        "n": 1055,
+        "mean_yield": 21.34,
+        "rmse": 8.4636,
+        "mae": 6.0275,
+        "r2": 0.5396,
+        "mape": 36.26
+      },
+      "MOONG(GREEN GRAM)": {
+        "n": 784,
+        "mean_yield": 4.58,
+        "rmse": 1.9563,
+        "mae": 1.4995,
+        "r2": 0.2291,
+        "mape": 48.19
+      },
+      "ONION": {
+        "n": 546,
+        "mean_yield": 114.96,
+        "rmse": 32.2843,
+        "mae": 22.031,
+        "r2": 0.7599,
+        "mape": 25.21
+      },
+      "POTATO": {
+        "n": 537,
+        "mean_yield": 127.7,
+        "rmse": 35.3214,
+        "mae": 26.2069,
+        "r2": 0.7457,
+        "mape": 29.79
+      },
+      "RAPESEED &MUSTARD": {
+        "n": 585,
+        "mean_yield": 7.56,
+        "rmse": 2.7328,
+        "mae": 2.1343,
+        "r2": 0.5617,
+        "mape": 47.16
+      },
+      "RICE": {
+        "n": 1167,
+        "mean_yield": 19.98,
+        "rmse": 6.1208,
+        "mae": 4.8703,
+        "r2": 0.5407,
+        "mape": 36.56
+      },
+      "SESAMUM": {
+        "n": 682,
+        "mean_yield": 3.86,
+        "rmse": 1.9232,
+        "mae": 1.4794,
+        "r2": 0.2352,
+        "mape": 55.97
+      },
+      "SUNFLOWER": {
+        "n": 430,
+        "mean_yield": 9.09,
+        "rmse": 3.7711,
+        "mae": 3.0569,
+        "r2": 0.4304,
+        "mape": 46.15
+      },
+      "URAD": {
+        "n": 747,
+        "mean_yield": 4.81,
+        "rmse": 1.8619,
+        "mae": 1.473,
+        "r2": 0.215,
+        "mape": 41.76
+      },
+      "WHEAT": {
+        "n": 596,
+        "mean_yield": 21.37,
+        "rmse": 5.9033,
+        "mae": 4.5193,
+        "r2": 0.666,
+        "mape": 28.58
+      }
+    },
+    "features": {
+      "total_input": 11,
+      "total_encoded": 59,
+      "weather": [
+        "mean_temperature",
+        "total_precipitation",
+        "mean_relative_humidity",
+        "mean_solar_radiation"
+      ],
+      "irrigation": "irrigation_coverage_pct",
+      "fertilizer": "npk_consumption_kg_per_ha"
+    }
   },
   "files": {
     "model_pickle": "model.pkl",

@@ -6,22 +6,19 @@ from typing import Any, Dict
 
 import numpy as np
 import xgboost as xgb
-from sklearn.metrics import (
-    mean_absolute_error,
-    mean_squared_error,
-    r2_score,
-)
 from sklearn.model_selection import GridSearchCV
 
 from src.exception.exception import CustomException
 from src.logging.logger import logging
 from src.utils.common import save_json, save_object
+from src.utils.evaluation import regression_metrics
 
 # ---------------------------------------------------------------------------
 #  Constants
 # ---------------------------------------------------------------------------
 RANDOM_SEED: int = 42
 R2_THRESHOLD: float = 0.1
+MODEL_VERSION: str = "3.2.0"
 
 
 @dataclass
@@ -37,27 +34,6 @@ class ModelTrainer:
         self.config = ModelTrainerConfig()
 
     # ------------------------------------------------------------------
-    @staticmethod
-    def _compute_metrics(
-        y_true: np.ndarray, y_pred: np.ndarray
-    ) -> Dict[str, float]:
-        """Compute regression metrics."""
-        rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
-        mae = float(mean_absolute_error(y_true, y_pred))
-        r2 = float(r2_score(y_true, y_pred))
-        mask = y_true > 0.01
-        mape = (
-            float(np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100)
-            if mask.any()
-            else 0.0
-        )
-        return {
-            "rmse": round(rmse, 4),
-            "mae": round(mae, 4),
-            "r2": round(r2, 4),
-            "mape": round(mape, 2),
-        }
-
     # ------------------------------------------------------------------
     def initiate_model_trainer(
         self, train_array: np.ndarray, test_array: np.ndarray
@@ -104,7 +80,7 @@ class ModelTrainer:
             #  Evaluate
             # ------------------------------------------------------------------
             y_pred = best_model.predict(X_test)
-            metrics = self._compute_metrics(y_test, y_pred)
+            metrics = regression_metrics(y_test, y_pred)
             logging.info("Test metrics: %s", metrics)
 
             if metrics["r2"] < R2_THRESHOLD:
@@ -129,7 +105,7 @@ class ModelTrainer:
             #  Save metadata
             # ------------------------------------------------------------------
             metadata: Dict[str, Any] = {
-                "model_version": "1.0.0",
+                "model_version": MODEL_VERSION,
                 "created_at": datetime.now(timezone.utc).strftime(
                     "%Y-%m-%dT%H:%M:%SZ"
                 ),

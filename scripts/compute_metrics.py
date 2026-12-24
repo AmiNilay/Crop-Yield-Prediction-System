@@ -5,7 +5,7 @@ Standalone model evaluation script.
 
 Loads the dataset, enriches with weather + irrigation + fertilizer,
 transforms with the fitted preprocessor, predicts with the trained model,
-and computes RMSE, R², MAE, MAPE metrics.
+and computes RMSE, R², MAE and MAPE on the rows held out from training.
 
 Usage:
     python scripts/compute_metrics.py
@@ -28,7 +28,6 @@ os.chdir(PROJECT_ROOT)
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
 
 HAS_XGB: bool = False
 try:
@@ -47,18 +46,23 @@ from src.components.irrigation_data import (
     enrich_dataframe_with_irrigation,
 )
 from src.components.weather_data import (
-    PERIOD_LABEL,
     WEATHER_FEATURES,
     enrich_dataframe_with_weather,
 )
 from src.logging.logger import logging
+from src.utils.evaluation import (
+    SPLIT_SEED,
+    group_mean_baseline,
+    per_crop_metrics,
+    regression_metrics,
+    split_train_test,
+)
 
 MODELS_DIR: Path = PROJECT_ROOT / "models"
 DATA_RAW_DIR: Path = PROJECT_ROOT / "data" / "raw"
 DATA_PROC_DIR: Path = PROJECT_ROOT / "data" / "processed"
 SCHEMA_PATH: Path = MODELS_DIR / "feature_schema.json"
 METADATA_PATH: Path = MODELS_DIR / "model_metadata.json"
-SEED: int = 42
 
 
 # ---------------------------------------------------------------------------
@@ -119,8 +123,7 @@ def main() -> None:
 
     print(f"\n  Features   : {len(feature_cols)} raw -> {len(output_feature_names)} encoded")
     print(f"  Crop col   : {crop_col}")
-    print(f"  Seed       : {SEED}")
-    print(f"  Weather    : {PERIOD_LABEL}")
+    print(f"  Seed       : {SPLIT_SEED}")
 
     # ------------------------------------------------------------------
     #  2. Load preprocessor + model
@@ -213,7 +216,7 @@ def main() -> None:
         print(f"\n  ERROR: Target '{target_col}' not in dataset.")
         sys.exit(1)
 
-    train_df, test_df = train_test_split(df, test_size=0.2, random_state=SEED)
+    train_df, test_df = split_train_test(df)
     print(f"  Split      : train={len(train_df)}, test={len(test_df)}")
 
     # ------------------------------------------------------------------
@@ -233,24 +236,16 @@ def main() -> None:
     # ------------------------------------------------------------------
     #  6. Compute metrics
     # ------------------------------------------------------------------
-    from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-
-    rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
-    r2 = float(r2_score(y_true, y_pred))
-    mae = float(mean_absolute_error(y_true, y_pred))
-    mask = y_true > 0.01
-    mape = (
-        float(np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100)
-        if mask.any()
-        else 0.0
-    )
+    overall = regression_metrics(y_true, y_pred)
+    baseline = regression_metrics(y_true, group_mean_baseline(train_df, test_df))
 
     print()
     print("-" * 40)
-    print(f"  RMSE  : {rmse:>10.4f} q/ha")
-    print(f"  R²    : {r2:>10.4f}")
-    print(f"  MAE   : {mae:>10.4f} q/ha")
-    print(f"  MAPE  : {mape:>10.2f}%")
+    print(f"  RMSE  : {overall['rmse']:>10.4f} q/ha")
+    print(f"  R²    : {overall['r2']:>10.4f}")
+    print(f"  MAE   : {overall['mae']:>10.4f} q/ha")
+    print(f"  MAPE  : {overall['mape']:>10.2f}%")
+    print(f"  Baseline R² (crop/state/season average): {baseline['r2']:.4f}")
     print(f"  N     : {len(y_true)}")
     print("-" * 40)
 
@@ -264,25 +259,12 @@ def main() -> None:
         print(f"  {'Crop':<25s} {'N':>4s} {'RMSE':>10s} {'MAE':>10s} {'R²':>8s}")
         print("  " + "-" * 55)
 
-        for crop_name in sorted(test_df[crop_col].dropna().unique()):
-            crop_mask = test_df[crop_col].values == crop_name
-            n = int(crop_mask.sum())
-            if n < 2:
-                per_crop[crop_name] = {"n": n, "rmse": None, "mae": None, "r2": None}
-                print(f"  {crop_name:<25s} {n:>4d} {'(skipped)':>10s} {'':>10s} {'':>8s}")
-                continue
-            yt = y_true[crop_mask]
-            yp = y_pred[crop_mask]
-            c_rmse = float(np.sqrt(mean_squared_error(yt, yp)))
-            c_mae = float(mean_absolute_error(yt, yp))
-            c_r2 = float(r2_score(yt, yp))
-            per_crop[crop_name] = {
-                "n": n,
-                "rmse": round(c_rmse, 4),
-                "mae": round(c_mae, 4),
-                "r2": round(c_r2, 4),
-            }
-            print(f"  {crop_name:<25s} {n:>4d} {c_rmse:>10.4f} {c_mae:>10.4f} {c_r2:>8.4f}")
+        per_crop = per_crop_metrics(test_df[crop_col], y_true, y_pred)
+        for crop_name, m in per_crop.items():
+            print(
+                f"  {crop_name:<25s} {m['n']:>4d} {m['rmse']:>10.4f} "
+                f"{m['mae']:>10.4f} {m['r2']:>8.4f}"
+            )
 
     # ------------------------------------------------------------------
     #  8. Feature importance (top 10)
@@ -326,18 +308,17 @@ def main() -> None:
     else:
         metadata = {}
 
-    metadata["evaluation"] = {
-        "rmse": round(rmse, 4),
-        "r2": round(r2, 4),
-        "mae": round(mae, 4),
-        "mape": round(mape, 2),
-        "n_samples": int(len(y_true)),
+    # Update in place: train_pipeline also stores cross-validation results here.
+    metadata.setdefault("evaluation", {}).update({
+        "test_metrics": overall,
+        "baseline": {
+            "description": "average yield of the same crop, state and season",
+            **baseline,
+        },
         "n_train": int(len(train_df)),
         "n_test": int(len(test_df)),
-        "data_source": "train_test_split",
-        "seed": SEED,
+        "split": f"80/20 stratified by crop (seed={SPLIT_SEED}), as in training",
         "per_crop": per_crop,
-        "weather_period": PERIOD_LABEL,
         "features": {
             "total_input": len(feature_cols),
             "total_encoded": len(output_feature_names),
@@ -345,7 +326,7 @@ def main() -> None:
             "irrigation": IRRIGATION_FEATURE,
             "fertilizer": FERTILIZER_FEATURE,
         },
-    }
+    })
 
     with open(METADATA_PATH, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2, default=str)

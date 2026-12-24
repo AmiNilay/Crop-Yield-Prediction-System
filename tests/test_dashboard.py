@@ -45,3 +45,9 @@ def test_all_state_risk_loads_only_on_request(app, monkeypatch, complete_weather
     app.run()
     assert not app.exception
     assert int(next(m for m in app.metric if m.label == "States").value) > 0
+
+
+def test_model_tab_reports_held_out_metrics(app):
+    values = {m.label: m.value for m in app.metric}
+    assert values["R\u00b2 Score"] == "0.9165"
+    assert any("10,000 records held out" in m.value for m in app.markdown)
