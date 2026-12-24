@@ -177,6 +177,12 @@ st.markdown(
         font-family: 'Anek Latin', sans-serif !important;
         color: #174a30 !important;
     }
+    [data-testid="stMetricValue"], [data-testid="stMetricValue"] * {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        line-height: 1.25;
+    }
     [data-testid="stMetricLabel"] p { color: #466052 !important; }
     .stTabs [data-baseweb="tab-list"] { gap: 1.8rem; }
     .stTabs [data-baseweb="tab"] p { font-size: 1.05rem; }
@@ -964,7 +970,7 @@ with tab_predict:
                         td = delta.get("mean_temperature", 0) if delta else 0
                         wc1.metric(
                             "Temperature",
-                            f"{tv:.1f} \u00b0C \u00b1 {ts:.1f}",
+                            f"{tv:.1f} \u00b0C \u00b1\u00a0{ts:.1f}",
                             delta=(
                                 f"{td:+.1f}\u00b0C vs normal"
                                 if abs(td) > 0.3
@@ -979,7 +985,7 @@ with tab_predict:
                         rd = delta.get("total_precipitation", 0) if delta else 0
                         wc2.metric(
                             "Rainfall",
-                            f"{_fmt_int(rv)}mm \u00b1 {_fmt_int(rs)}",
+                            f"{_fmt_int(rv)}mm \u00b1\u00a0{_fmt_int(rs)}",
                             delta=(
                                 f"{rd:+.0f}mm vs normal" if abs(rd) > 50 else None
                             ),
@@ -992,7 +998,7 @@ with tab_predict:
                         hd = delta.get("mean_relative_humidity", 0) if delta else 0
                         wc3.metric(
                             "Humidity",
-                            f"{hv:.0f}% \u00b1 {hs:.0f}",
+                            f"{hv:.0f}% \u00b1\u00a0{hs:.0f}",
                             delta=(
                                 f"{hd:+.1f}% vs normal" if abs(hd) > 2 else None
                             ),
@@ -1004,7 +1010,7 @@ with tab_predict:
                         sd = delta.get("mean_solar_radiation", 0) if delta else 0
                         wc4.metric(
                             "Solar Radiation",
-                            f"{sv:.1f} MJ/m\u00b2/d \u00b1 {ss:.1f}",
+                            f"{sv:.1f} MJ/m\u00b2/d \u00b1\u00a0{ss:.1f}",
                             delta=(
                                 f"{sd:+.1f} vs normal" if abs(sd) > 0.5 else None
                             ),
