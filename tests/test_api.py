@@ -1,3 +1,4 @@
+import json
 import math
 
 import pytest
@@ -96,3 +97,22 @@ def test_past_weather_matches_the_season(client):
         "/api/v1/weather", params={"state": "Punjab", "year": 2014, "season": "RABI"}
     ).json()
     assert shown["weather"] == body["weather"]
+
+
+def test_every_estimate_matches_the_website(client):
+    text = (main.PROJECT_ROOT / "docs" / "site-data.js").read_text("utf-8")
+    site = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    checked = 0
+    for crop, states in site["combos"].items():
+        for state, seasons in states.items():
+            for season, values in seasons.items():
+                body = predict(client, crop=crop, state=state, season=season).json()
+                assert body["predicted_yield"] == pytest.approx(values[3], abs=0.0501)
+                checked += 1
+    assert checked > 500
+
+
+def test_farm_area_only_changes_the_total(client):
+    small, large = (predict(client, area=a).json() for a in (1.0, 20.0))
+    assert small["predicted_yield"] == large["predicted_yield"]
+    assert large["total_harvest"] == pytest.approx(20 * large["predicted_yield"], abs=0.01)

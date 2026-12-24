@@ -90,6 +90,7 @@ from src.utils.evaluation import (
     split_train_test,
 )
 from src.utils.geo_coords import get_coordinates
+from src.utils.typical_area import typical_area
 
 HAS_XGB: bool
 try:
@@ -305,20 +306,6 @@ def same_selection(inputs: Dict[str, Any]) -> pd.DataFrame:
         [dataset[k] == inputs.get(k) for k in ("crop", "state", "season")]
     )
     return dataset[match]
-
-
-def typical_area(inputs: Dict[str, Any]) -> float:
-    """Median district area for the selection, as on the project website.
-
-    The model learned from whole districts, so a farm-sized area makes it
-    underestimate yields.
-    """
-    if dataset is None:
-        return 1100.0  # median of the training data
-    rows = same_selection(inputs)
-    if rows.empty:
-        rows = dataset[dataset["crop"] == inputs.get("crop")]
-    return float((dataset if rows.empty else rows)["area"].median())
 
 
 def recorded_range_html(prediction: float, inputs: Dict[str, Any]) -> str:
@@ -786,7 +773,9 @@ with st.sidebar:
             help="Used to work out your total harvest. It does not change the "
             "yield per hectare.",
         )
-        user_inputs["area"] = typical_area(user_inputs)
+        user_inputs["area"] = typical_area(
+            *(user_inputs.get(k) for k in ("crop", "state", "season"))
+        )
 
         state_irr_avg = 40.0
         state_npk_avg = 120.0

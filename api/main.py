@@ -82,6 +82,7 @@ from src.components.weather_risk import (
     assess_state_risk,
 )
 from src.utils.geo_coords import get_coordinates
+from src.utils.typical_area import typical_area
 
 MODELS_DIR: Path = PROJECT_ROOT / "models"
 SCHEMA_PATH: Path = MODELS_DIR / "feature_schema.json"
@@ -98,7 +99,6 @@ API_TO_COLUMN: Dict[str, str] = {
     "state": "state",
     "season": "season",
     "crop_year": "crop_year",
-    "area": "area",
 }
 
 
@@ -118,7 +118,13 @@ class PredictionRequest(BaseModel):
             "training year."
         ),
     )
-    area: float = Field(1.0, ge=0.1, le=10000, description="Farm area in hectares")
+    area: float = Field(
+        1.0, ge=0.1, le=10000,
+        description=(
+            "Farm area in hectares. Used for total_harvest only; it does not "
+            "change the yield per hectare."
+        ),
+    )
     irrigation_pct: Optional[float] = Field(
         None, ge=0, le=100,
         description="Irrigation coverage %. None = use state average.",
@@ -136,6 +142,10 @@ class PredictionResponse(BaseModel):
     season: str
     crop_year: int
     area: float
+    total_harvest: float = Field(description="Quintals from the farm area")
+    district_area: float = Field(
+        description="Typical district area in hectares, used for the estimate"
+    )
     weather_source: str
     season_period: Optional[str] = None
     weather: Optional[Dict[str, float]] = None
@@ -743,6 +753,7 @@ async def predict_yield(
     row: Dict[str, Any] = {}
     for api_key, col_name in API_TO_COLUMN.items():
         row[col_name] = getattr(request, api_key, None)
+    row["area"] = typical_area(request.crop, request.state, request.season)
     for feat in WEATHER_FEATURES:
         row[feat] = weather[feat]
     row[IRRIGATION_FEATURE] = irrigation_val
@@ -798,6 +809,8 @@ async def predict_yield(
             season=request.season,
             crop_year=request.crop_year,
             area=request.area,
+            total_harvest=round(prediction * request.area, 2),
+            district_area=row["area"],
             weather_source=weather_source,
             season_period=season_period,
             weather=weather,

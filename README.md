@@ -100,17 +100,20 @@ python scripts/build_site_data.py
 ```bash
 curl -X POST "http://localhost:8000/api/v1/predict" \
   -H "Content-Type: application/json" \
-  -d '{"crop": "Rice", "state": "Punjab", "season": "Kharif", "crop_year": 2014, "area": 500}'
+  -d '{"crop": "Rice", "state": "Punjab", "season": "Kharif", "crop_year": 2014, "area": 5}'
 ```
 
 Response (shortened):
 
 ```json
 {
-  "predicted_yield": 28.9822,
+  "predicted_yield": 36.822,
   "crop": "RICE",
   "state": "Punjab",
   "season": "KHARIF",
+  "area": 5.0,
+  "total_harvest": 184.11,
+  "district_area": 112500.0,
   "weather_source": "historical",
   "season_period": "Jun 2014 to Oct 2014",
   "irrigation_pct": 94.0,
@@ -120,6 +123,8 @@ Response (shortened):
   "unit": "Quintal/Hectare"
 }
 ```
+
+`area` is the farm area in hectares and only affects `total_harvest`. The yield itself is estimated for the typical district area (`district_area`), because the model learned from whole districts and underestimates yields for farm-sized areas.
 
 Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Add `?forecast=true` to use forecast weather for the current or next run of the season; `crop_year` is then ignored. Names are not case-sensitive. An unknown name returns 422, and unavailable weather (including a season too far ahead to forecast) returns 503.
 
@@ -139,7 +144,7 @@ Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Ad
 ## How it works
 
 1. **Data.** 50,000 records sampled from a district-level dataset covering 1997–2014. Production is dropped, because yield is calculated from it.
-2. **Features.** Crop, state, season, year and area, plus four weather values, irrigation and NPK. Encoding turns these 11 inputs into 59 features.
+2. **Features.** Crop, state, season, year and district crop area, plus four weather values, irrigation and NPK. Encoding turns these 11 inputs into 59 features.
 3. **Model.** XGBoost regression, tuned with a 16-combination grid search and 3-fold cross-validation.
 4. **Explanation.** SHAP shows how much each feature moved a prediction.
 
