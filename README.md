@@ -97,6 +97,10 @@ python scripts/build_site_data.py
 
 ## API
 
+Open `/docs` on a running API for Swagger, an interactive page where you can send requests from the browser.
+
+To host it free on Render, open [this setup link](https://render.com/deploy?repo=https://github.com/AmiNilay/Crop-Yield-Prediction-System), sign in with GitHub and press **Apply**. The settings are in [render.yaml](render.yaml), and `requirements-api.txt` lists only what the API needs. A free service sleeps when idle, so the first request after a break is slow.
+
 ```bash
 curl -X POST "http://localhost:8000/api/v1/predict" \
   -H "Content-Type: application/json" \

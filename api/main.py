@@ -40,7 +40,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 HAS_XGB: bool = False
 try:
@@ -107,6 +107,13 @@ API_TO_COLUMN: Dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 class PredictionRequest(BaseModel):
+    # Swagger fills "Try it out" with this. Without it, the optional overrides
+    # would be sent as made-up numbers.
+    model_config = ConfigDict(json_schema_extra={"example": {
+        "crop": "Rice", "state": "Punjab", "season": "Kharif",
+        "crop_year": 2014, "area": 5,
+    }})
+
     crop: str = Field(..., examples=["RICE"])
     state: str = Field(..., examples=["Punjab"])
     season: str = Field(..., examples=["KHARIF"])
@@ -338,15 +345,34 @@ async def lifespan(app: FastAPI):
 #  App creation
 # ---------------------------------------------------------------------------
 
+# Shown in this order in Swagger.
+OPENAPI_TAGS = [
+    {"name": "Prediction", "description": "Estimate a yield from past or forecast weather."},
+    {"name": "System", "description": "Whether the service is running."},
+    {"name": "Model", "description": "Model details and accuracy."},
+    {"name": "Reference", "description": "Valid names to use in requests."},
+    {"name": "Weather", "description": "Past weather for a state."},
+    {"name": "Forecast", "description": "Seasonal weather forecast."},
+    {"name": "Inputs", "description": "Irrigation and fertiliser figures for each state."},
+    {"name": "Risk Alerts", "description": "Weather risk compared with fixed limits."},
+]
+
 app = FastAPI(
     title="Crop Yield Prediction API",
     description=(
-        "AI-powered crop yield prediction with historical weather "
-        "(NASA POWER) and seasonal forecasts (Open-Meteo).\n\n"
-        "**Dataset:** 50,000 district-level records, 15 crops, 33 states\n"
-        "**Forecast:** Open-Meteo Seasonal Forecast API (CC-BY 4.0)\n"
-        "**Overrides:** Farmers can supply their own irrigation and NPK values"
+        "Estimates crop yield in quintals per hectare for 15 crops in 33 Indian "
+        "states and union territories.\n\n"
+        "**Try it:** open `POST /api/v1/predict` below, press **Try it out**, "
+        "then **Execute**. No key is needed.\n\n"
+        "Estimates are for a typical district, not a single field. Weather: NASA "
+        "POWER. Forecasts: [Weather data by Open-Meteo.com](https://open-meteo.com/) "
+        "(CC BY 4.0).\n\n"
+        "[Dashboard](https://crop-yield-predictor-system.streamlit.app) \u00b7 "
+        "[Source code](https://github.com/AmiNilay/Crop-Yield-Prediction-System)"
     ),
+    openapi_tags=OPENAPI_TAGS,
+    license_info={"name": "MIT", "identifier": "MIT"},
+    swagger_ui_parameters={"defaultModelsExpandDepth": -1},
     version="4.0.0",
     lifespan=lifespan,
 )

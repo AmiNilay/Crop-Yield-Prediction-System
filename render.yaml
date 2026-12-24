@@ -1,0 +1,14 @@
+# Free hosting for the API on Render: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: crop-yield-api
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install -r requirements-api.txt
+    startCommand: python -m uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9

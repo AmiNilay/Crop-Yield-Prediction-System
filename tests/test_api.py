@@ -116,3 +116,12 @@ def test_farm_area_only_changes_the_total(client):
     small, large = (predict(client, area=a).json() for a in (1.0, 20.0))
     assert small["predicted_yield"] == large["predicted_yield"]
     assert large["total_harvest"] == pytest.approx(20 * large["predicted_yield"], abs=0.01)
+
+
+def test_swagger_example_works(client):
+    assert client.get("/docs").status_code == 200
+    schema = client.get("/openapi.json").json()
+    example = schema["components"]["schemas"]["PredictionRequest"]["example"]
+    body = client.post("/api/v1/predict", json=example).json()
+    assert body["irrigation_source"] == body["npk_source"] == "state-avg"
+    assert round(body["predicted_yield"], 1) == 36.8

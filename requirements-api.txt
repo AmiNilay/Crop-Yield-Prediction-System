@@ -1,0 +1,11 @@
+# Only what the API needs, pinned so hosted builds are repeatable.
+fastapi==0.162.5
+uvicorn==0.54.0
+pydantic==2.14.4
+requests==2.34.2
+numpy==2.2.6
+pandas==2.3.3
+scipy==1.15.3
+scikit-learn==1.7.2
+joblib==1.6.0
+xgboost-cpu==3.2.0
