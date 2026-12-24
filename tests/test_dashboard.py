@@ -75,6 +75,26 @@ def test_forecast_prediction_shows_the_forecast_season(app, monkeypatch):
     assert any("assumed normal" in c.value for c in app.caption)
 
 
+def test_explanation_is_exact_and_repeatable(app):
+    def explain():
+        click_predict(app)
+        assert not app.exception
+        values = {m.label: m.value for m in app.metric}
+        table = next(d.value for d in app.dataframe if "SHAP Value" in d.value)
+        return values, table
+
+    values, table = explain()
+    assert values["Baseline"] == "23.54 q/ha"
+    predicted = values["Final Prediction"].split()[0]
+    assert f"<h2>{predicted}</h2>" in yield_cards(app)[0].value
+    total = 23.54 + table["SHAP Value"].sum()
+    assert total == pytest.approx(float(predicted), abs=0.05)
+
+    again, table_again = explain()
+    assert again == values
+    assert table_again.equals(table)
+
+
 def test_reloads_when_files_change_under_a_running_process(app, monkeypatch):
     """Streamlit Cloud updates files without restarting the process."""
     saved = {n: m for n, m in sys.modules.items() if n.split(".")[0] == "src"}

@@ -3,6 +3,12 @@
   const $ = (id) => document.getElementById(id);
   const TICKS = 80;
   const pick = { crop: "RICE", state: "Punjab", season: "KHARIF" };
+  // Which plant to draw. Anything not listed is a grain.
+  const PLANTS = {
+    SUNFLOWER: "flower", "RAPESEED &MUSTARD": "flower", SESAMUM: "flower",
+    POTATO: "bush", ONION: "bush", GROUNDNUT: "bush", GRAM: "bush", URAD: "bush",
+    "MOONG(GREEN GRAM)": "bush", "ARHAR/TUR": "bush", "DRY CHILLIES": "bush",
+  };
   let shot = 0;
   let lang = "en";
 
@@ -27,6 +33,9 @@
     options("crop", "crops", Object.keys(DATA.combos));
     options("state", "states", Object.keys(DATA.combos[pick.crop]));
     options("season", "seasons", Object.keys(DATA.combos[pick.crop][pick.state]));
+
+    $("field").dataset.season = pick.season;
+    $("field").dataset.plant = PLANTS[pick.crop] ?? "grain";
 
     const [low, mid, high, estimate, n] = DATA.combos[pick.crop][pick.state][pick.season];
     const top = Math.max(high, estimate) * 1.15;
