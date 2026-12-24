@@ -1,3 +1,4 @@
+import sys
 from datetime import date
 
 import pytest
@@ -72,3 +73,16 @@ def test_forecast_prediction_shows_the_forecast_season(app, monkeypatch):
     period = sw.season_label(sw.current_or_next_season("WHOLE YEAR", now))
     assert period in yield_cards(app)[0].value
     assert any("assumed normal" in c.value for c in app.caption)
+
+
+def test_reloads_when_files_change_under_a_running_process(app, monkeypatch):
+    """Streamlit Cloud updates files without restarting the process."""
+    saved = {n: m for n, m in sys.modules.items() if n.split(".")[0] == "src"}
+    try:
+        monkeypatch.setattr(sys.modules["src"], "LOADED_VERSION", "previous")
+        app.run()
+        assert not app.exception
+        assert sys.modules["src"] is not saved["src"]
+        assert sys.modules["src.components.forecast_data"] is not fd
+    finally:
+        sys.modules.update(saved)

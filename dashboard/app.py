@@ -44,6 +44,19 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+# An update can replace files while this process keeps running. Drop modules and
+# cached models loaded from the previous version, so versions are never mixed.
+_loaded = sys.modules.get("src")
+if _loaded is not None and (
+    not hasattr(_loaded, "source_version")
+    or _loaded.LOADED_VERSION != _loaded.source_version()
+):
+    print("[INFO] Files changed since startup: reloading code, model and data")
+    for _name in [n for n in sys.modules if n == "src" or n.startswith("src.")]:
+        sys.modules.pop(_name, None)
+    st.cache_data.clear()
+    st.cache_resource.clear()
+
 from src.components.weather_data import (
     get_weather_for_state,
     is_complete_weather,
