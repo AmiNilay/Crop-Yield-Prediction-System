@@ -381,6 +381,15 @@ python scripts/build_preprocessor.py
 python scripts/compute_metrics.py
 ```
 
+> Weather for every state and year in the dataset ships in `data/weather_history.json`, so neither training nor the dashboard needs to download it.
+
+### 🧪 Run the Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
 ### 4️⃣ Launch
 
 <table>

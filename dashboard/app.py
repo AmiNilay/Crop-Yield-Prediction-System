@@ -49,6 +49,7 @@ from src.components.weather_data import (
     WEATHER_FEATURES,
     enrich_dataframe_with_weather,
     get_weather_for_state,
+    is_complete_weather,
 )
 from src.components.forecast_data import (
     FORECAST_FEATURES,
@@ -865,6 +866,7 @@ with st.sidebar:
             npk_source = "state-avg"
 
         # Auto-fill weather features
+        weather_error = None
         if selected_state:
             try:
                 if use_forecast:
@@ -873,11 +875,12 @@ with st.sidebar:
                     wx = get_weather_for_state(
                         str(selected_state), year=selected_year
                     )
+                if not is_complete_weather(wx):
+                    raise ValueError("weather data is incomplete")
                 for feat in WEATHER_FEATURES:
-                    user_inputs[feat] = wx.get(feat, 0.0)
-            except Exception:
-                for feat in WEATHER_FEATURES:
-                    user_inputs[feat] = 0.0
+                    user_inputs[feat] = wx[feat]
+            except Exception as exc:
+                weather_error = str(exc)
 
         st.divider()
         predict_btn = st.button(
@@ -885,6 +888,15 @@ with st.sidebar:
             type="primary",
             use_container_width=True,
         )
+        if weather_error:
+            # Never predict from made-up weather. Clicking again retries.
+            predict_btn = False
+            print(f"[ERROR] Weather unavailable: {weather_error}")
+            st.error(
+                "Weather data is unavailable for this selection, so no "
+                "prediction can be made. Click Predict Yield to retry, or "
+                "choose another season, year or weather source."
+            )
 
 
 # =========================================================================
@@ -1693,45 +1705,51 @@ with tab_data:
         with st.expander(
             "Weather Risk Alerts \u2014 All States", expanded=False
         ):
+            # Expander content runs even when collapsed, and this needs a live
+            # NASA call per state, so only load it when asked.
+            load_risk = st.toggle("Load current risk for all states")
             try:
-                all_assessments = assess_all_states()
-                risk_counts: Dict[str, int] = {}
-                for a in all_assessments:
-                    risk_counts[a.overall_risk] = (
-                        risk_counts.get(a.overall_risk, 0) + 1
-                    )
-                rc1, rc2, rc3, rc4 = st.columns(4)
-                rc1.metric(
-                    "Critical/High",
-                    risk_counts.get("CRITICAL", 0) + risk_counts.get("HIGH", 0),
-                )
-                rc2.metric("Moderate", risk_counts.get("MODERATE", 0))
-                rc3.metric(
-                    "Low/Optimal",
-                    risk_counts.get("LOW", 0) + risk_counts.get("OPTIMAL", 0),
-                )
-                rc4.metric("States", len(all_assessments))
-                risk_rows = []
-                for a in all_assessments:
-                    alerts_str = (
-                        " | ".join(
-                            f"{al.icon} {al.title}" for al in a.alerts
+                all_assessments = []
+                if load_risk:
+                    with st.spinner("Fetching current weather for all states..."):
+                        all_assessments = assess_all_states()
+                    risk_counts: Dict[str, int] = {}
+                    for a in all_assessments:
+                        risk_counts[a.overall_risk] = (
+                            risk_counts.get(a.overall_risk, 0) + 1
                         )
-                        if a.alerts
-                        else "\U0001f7e2 All clear"
+                    rc1, rc2, rc3, rc4 = st.columns(4)
+                    rc1.metric(
+                        "Critical/High",
+                        risk_counts.get("CRITICAL", 0) + risk_counts.get("HIGH", 0),
                     )
-                    risk_rows.append(
-                        {
-                            "State": a.state,
-                            "Risk": f"{a.overall_icon} {a.overall_risk}",
-                            "Temp": f"{a.weather.get('mean_temperature', 0):.1f}",
-                            "Rain": f"{a.weather.get('total_precipitation', 0):.0f}",
-                            "Alerts": alerts_str,
-                        }
+                    rc2.metric("Moderate", risk_counts.get("MODERATE", 0))
+                    rc3.metric(
+                        "Low/Optimal",
+                        risk_counts.get("LOW", 0) + risk_counts.get("OPTIMAL", 0),
                     )
-                st.dataframe(
-                    pd.DataFrame(risk_rows), width="stretch", hide_index=True
-                )
+                    rc4.metric("States", len(all_assessments))
+                    risk_rows = []
+                    for a in all_assessments:
+                        alerts_str = (
+                            " | ".join(
+                                f"{al.icon} {al.title}" for al in a.alerts
+                            )
+                            if a.alerts
+                            else "\U0001f7e2 All clear"
+                        )
+                        risk_rows.append(
+                            {
+                                "State": a.state,
+                                "Risk": f"{a.overall_icon} {a.overall_risk}",
+                                "Temp": f"{a.weather.get('mean_temperature', 0):.1f}",
+                                "Rain": f"{a.weather.get('total_precipitation', 0):.0f}",
+                                "Alerts": alerts_str,
+                            }
+                        )
+                    st.dataframe(
+                        pd.DataFrame(risk_rows), width="stretch", hide_index=True
+                    )
             except Exception as exc:
                 st.warning(f"Risk assessment unavailable: {exc}")
 

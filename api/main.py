@@ -63,6 +63,7 @@ from src.components.weather_data import (
     PERIOD_LABEL,
     WEATHER_FEATURES,
     get_weather_for_state,
+    is_complete_weather,
 )
 from src.components.forecast_data import (
     FORECAST_FEATURES,
@@ -370,6 +371,22 @@ def _assessment_to_response(a: RiskAssessment) -> RiskResponse:
     )
 
 
+def _canonical_value(field: str, value: str) -> str:
+    """Return the schema's spelling of a value, ignoring case and outer spaces.
+
+    The encoder silently treats an unrecognised spelling as the baseline
+    category, so the model must only ever see the exact schema value.
+    """
+    options = (state.schema or {}).get(f"unique_{field}", [])
+    if not options:
+        return value
+    wanted = value.strip().casefold()
+    for option in options:
+        if option.casefold() == wanted:
+            return option
+    raise HTTPException(status_code=422, detail=f"Unknown {field} '{value}'.")
+
+
 def _irrigation_category(pct: float) -> tuple:
     if pct >= 80:
         return "Very High", "Predominantly irrigated."
@@ -612,57 +629,42 @@ async def predict_yield(
     if not state.is_ready():
         raise HTTPException(status_code=503, detail="Model not loaded.")
 
-    # Validate inputs against schema
-    if state.schema:
-        valid_crops = [c.upper() for c in state.schema.get("unique_crop", [])]
-        valid_states = state.schema.get("unique_state", [])
-        valid_seasons = [s.upper() for s in state.schema.get("unique_season", [])]
+    # Validate inputs and convert them to the spelling the model was trained on
+    request.crop = _canonical_value("crop", request.crop)
+    request.state = _canonical_value("state", request.state)
+    request.season = _canonical_value("season", request.season)
 
-        if valid_crops and request.crop.upper() not in valid_crops:
-            raise HTTPException(
-                status_code=422, detail=f"Unknown crop '{request.crop}'."
-            )
-        if valid_seasons and request.season.upper() not in valid_seasons:
-            raise HTTPException(
-                status_code=422, detail=f"Unknown season '{request.season}'."
-            )
-        if valid_states:
-            match = next(
-                (s for s in valid_states if s.lower() == request.state.lower()),
-                None,
-            )
-            if match:
-                request.state = match
-            elif request.state not in valid_states:
-                raise HTTPException(
-                    status_code=422, detail=f"Unknown state '{request.state}'."
-                )
-
-    # Weather routing
-    weather_source = "historical"
+    # Weather routing. Without real weather there is no prediction: the
+    # preprocessor would otherwise fill in medians and hide the failure.
+    weather_source = "forecast" if forecast else "historical"
     forecast_confidence = None
     forecast_spread = None
     forecast_warning = None
     historical_yield = None
     yield_delta = None
 
-    if forecast:
-        try:
+    try:
+        if forecast:
             fc = get_forecast_for_state(request.state, request.season)
             weather = {k: fc[k] for k in WEATHER_FEATURES if k in fc}
-            weather_source = "forecast"
             forecast_confidence = fc.get("forecast_confidence")
             forecast_spread = fc.get("forecast_spread")
             forecast_warning = fc.get("warning")
-        except Exception:
-            weather = None
-    else:
-        try:
+        else:
             weather = get_weather_for_state(
                 request.state, year=request.crop_year
             )
-        except Exception:
-            weather = None
+        if not is_complete_weather(weather):
+            raise ValueError("weather data is incomplete")
+    except Exception as exc:
+        logger.error("No %s weather for %s: %s", weather_source, request.state, exc)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"No {weather_source} weather available for {request.state}, "
+                f"so no prediction was made: {exc}"
+            ),
+        )
 
     # Irrigation: user override or state average
     if request.irrigation_pct is not None:
@@ -692,9 +694,8 @@ async def predict_yield(
     row: Dict[str, Any] = {}
     for api_key, col_name in API_TO_COLUMN.items():
         row[col_name] = getattr(request, api_key, None)
-    if weather:
-        for feat in WEATHER_FEATURES:
-            row[feat] = weather.get(feat)
+    for feat in WEATHER_FEATURES:
+        row[feat] = weather[feat]
     row[IRRIGATION_FEATURE] = irrigation_val
     row[FERTILIZER_FEATURE] = npk_val
 

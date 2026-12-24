@@ -330,7 +330,7 @@ def _aggregate_to_season(
     if n_points == 0:
         raise ValueError(
             f"No forecast data for season '{season}' (months {season_months}). "
-            "Season may be entirely beyond the {FORECAST_DAYS}-day forecast horizon."
+            f"Season may be entirely beyond the {FORECAST_DAYS}-day forecast horizon."
         )
 
     # Extract filtered values

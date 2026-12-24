@@ -12,7 +12,10 @@ Supports two modes:
   2. Trailing-365 mode (dashboard/API): cache key = "{state}_LATEST"
      Used when crop_year is not present (single-row predictions).
 
-Cache persistence: data/processed/weather_cache.json
+Cache persistence: data/processed/weather_cache.json (runtime, gitignored)
+Bundled history:   data/weather_history.json (tracked, read-only) covers every
+                   (state, year) in the dataset, so a fresh deployment does not
+                   have to fetch ~500 combos from NASA before it can start.
 
 Usage:
     from src.components.weather_data import (
@@ -31,6 +34,7 @@ Usage:
 
 import json
 import logging
+import math
 import os
 import time
 from datetime import datetime, timedelta
@@ -51,6 +55,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent.parent
 CACHE_DIR: Path = PROJECT_ROOT / "data" / "processed"
 CACHE_PATH: Path = CACHE_DIR / "weather_cache.json"
+HISTORY_PATH: Path = PROJECT_ROOT / "data" / "weather_history.json"
 
 # NASA POWER API
 POWER_BASE: str = "https://power.larc.nasa.gov/api/temporal/daily/point"
@@ -82,20 +87,36 @@ _DAILY_TO_MM_YEAR: float = 365.25  # mm/day -> mm/year
 #  Cache management
 # ---------------------------------------------------------------------------
 
-def _load_cache() -> Dict[str, Dict[str, float]]:
-    """Load weather cache from disk."""
-    if not CACHE_PATH.exists():
-        logger.info("No weather cache found at %s — starting fresh", CACHE_PATH)
-        return {}
+class WeatherUnavailableError(RuntimeError):
+    """Raised when the weather source returns no usable data."""
 
-    try:
-        with open(CACHE_PATH, "r", encoding="utf-8") as f:
-            cache = json.load(f)
-        logger.info("Loaded weather cache: %d entries from %s", len(cache), CACHE_PATH)
-        return cache
-    except Exception as exc:
-        logger.warning("Failed to load weather cache: %s — starting fresh", exc)
-        return {}
+
+def is_complete_weather(entry: Dict[str, Any]) -> bool:
+    """True if every weather feature is present and a finite number."""
+    return all(
+        isinstance(entry.get(feat), (int, float)) and math.isfinite(entry[feat])
+        for feat in WEATHER_FEATURES
+    )
+
+
+def _load_cache() -> Dict[str, Dict[str, float]]:
+    """Load bundled history, overlaid with the runtime cache.
+
+    Incomplete entries are dropped so that they are fetched again.
+    """
+    cache: Dict[str, Dict[str, float]] = {}
+    for path in (HISTORY_PATH, CACHE_PATH):
+        if not path.exists():
+            logger.info("No weather cache found at %s", path)
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                entries = json.load(f)
+            cache.update({k: v for k, v in entries.items() if is_complete_weather(v)})
+            logger.info("Loaded %d weather entries from %s", len(entries), path)
+        except Exception as exc:
+            logger.warning("Failed to load weather cache %s: %s", path, exc)
+    return cache
 
 
 def _save_cache(cache: Dict[str, Dict[str, float]]) -> None:
@@ -225,6 +246,11 @@ def _fetch_and_cache(
     )
 
     features = _fetch_nasa_power(lat, lon, start_date, end_date)
+    if not is_complete_weather(features):
+        raise WeatherUnavailableError(
+            f"NASA POWER returned incomplete data for {state} "
+            f"({start_date}-{end_date})"
+        )
 
     # Store in cache
     cache[cache_key] = {
@@ -381,7 +407,7 @@ def _enrich_year_specific(
                 "Weather fetch failed for %s (%d): %s — filling with NaN",
                 cache_key, year, exc,
             )
-            cache[cache_key] = {feat: np.nan for feat in WEATHER_FEATURES}
+            # Not cached: the merge below leaves NaN, and a later call retries.
 
     # Save cache after all fetches
     if fetched_count > 0:
