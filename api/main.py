@@ -11,7 +11,7 @@ Endpoints:
     GET  /api/v1/crops                      → List supported crops
     GET  /api/v1/states                     → List supported states
     GET  /api/v1/seasons                    → List supported seasons
-    GET  /api/v1/weather?state=X&year=Y     → Historical weather (NASA POWER)
+    GET  /api/v1/weather?state=X&year=Y&season=Z → Past weather (NASA POWER)
     GET  /api/v1/forecast?state=X&season=Y  → Seasonal forecast (Open-Meteo)
     GET  /api/v1/irrigation?state=X         → Irrigation coverage
     GET  /api/v1/fertilizer?state=X         → NPK consumption
@@ -61,14 +61,19 @@ from src.components.irrigation_data import (
 )
 from src.components.weather_data import (
     PERIOD_LABEL,
-    WEATHER_FEATURES,
     get_weather_for_state,
     is_complete_weather,
+)
+from src.components.season_weather import (
+    WEATHER_FEATURES,
+    get_season_normal,
+    get_season_weather,
+    season_label,
+    season_months,
 )
 from src.components.forecast_data import (
     FORECAST_FEATURES,
     get_forecast_for_state,
-    get_forecast_with_historical_comparison,
 )
 from src.components.weather_risk import (
     RiskAlert,
@@ -105,7 +110,14 @@ class PredictionRequest(BaseModel):
     crop: str = Field(..., examples=["RICE"])
     state: str = Field(..., examples=["Punjab"])
     season: str = Field(..., examples=["KHARIF"])
-    crop_year: int = Field(..., ge=1997, le=2015, examples=[2010])
+    crop_year: int = Field(
+        2014, ge=1997, le=2015, examples=[2010],
+        description=(
+            "Year the season starts in (SUMMER falls in the next calendar "
+            "year). Ignored with forecast=true, which uses the latest "
+            "training year."
+        ),
+    )
     area: float = Field(1.0, ge=0.1, le=10000, description="Farm area in hectares")
     irrigation_pct: Optional[float] = Field(
         None, ge=0, le=100,
@@ -125,6 +137,7 @@ class PredictionResponse(BaseModel):
     crop_year: int
     area: float
     weather_source: str
+    season_period: Optional[str] = None
     weather: Optional[Dict[str, float]] = None
     irrigation_pct: float
     irrigation_source: str
@@ -133,9 +146,11 @@ class PredictionResponse(BaseModel):
     forecast_confidence: Optional[str] = None
     forecast_spread: Optional[Dict[str, float]] = None
     forecast_warning: Optional[str] = None
-    historical_yield: Optional[float] = None
+    normal_yield: Optional[float] = Field(
+        None, description="Forecast mode: estimate if the weather were normal"
+    )
     yield_delta: Optional[float] = None
-    model_version: str = "3.2.0"
+    model_version: str = "4.0.0"
     unit: str = "Quintal/Hectare"
 
 
@@ -204,7 +219,10 @@ class ForecastResponse(BaseModel):
     weather: Dict[str, float]
     forecast_spread: Dict[str, float]
     forecast_confidence: str
-    coverage_pct: float
+    season_period: str
+    coverage_pct: float = Field(description="Share of the season that is forecast")
+    observed_pct: float = Field(description="Share already observed")
+    normal_pct: float = Field(description="Share assumed to be normal weather")
     forecast_horizon_days: int
     historical_baseline: Optional[Dict[str, float]] = None
     historical_delta: Optional[Dict[str, float]] = None
@@ -319,7 +337,7 @@ app = FastAPI(
         "**Forecast:** Open-Meteo Seasonal Forecast API (CC-BY 4.0)\n"
         "**Overrides:** Farmers can supply their own irrigation and NPK values"
     ),
-    version="3.2.0",
+    version="4.0.0",
     lifespan=lifespan,
 )
 
@@ -477,11 +495,24 @@ async def list_seasons() -> Dict[str, List[str]]:
 async def get_weather(
     state_name: str = Query(..., alias="state"),
     year: Optional[int] = Query(None),
+    season: Optional[str] = Query(
+        None, description="With year: weather for that growing season"
+    ),
 ) -> WeatherResponse:
-    """Get historical weather data from NASA POWER."""
+    """Get past weather from NASA POWER.
+
+    Rain is a total for the period: the season, the calendar year or the last
+    365 days.
+    """
+    if season and not year:
+        raise HTTPException(status_code=422, detail="Give a year with season.")
     lat, lon = get_coordinates(state_name)
     try:
-        if year:
+        if season:
+            months = season_months(season, year)
+            weather = get_season_weather(state_name, season, year)
+            period = season_label(months)
+        elif year:
             weather = get_weather_for_state(state_name, year=year)
             period = f"Year {year}"
         else:
@@ -506,14 +537,21 @@ async def get_forecast(
         ..., description="KHARIF, RABI, SUMMER, AUTUMN, WINTER, WHOLE YEAR"
     ),
 ) -> ForecastResponse:
-    """Get seasonal weather forecast with confidence intervals and historical delta.
+    """Get the forecast for the current or next run of a season.
+
+    Combines observed days, forecast anomalies and normal weather.
+    forecast_spread is the usual year-to-year variation, not forecast error.
 
     Data source: Open-Meteo Seasonal Forecast API (CC-BY 4.0).
     """
     try:
-        fc = get_forecast_with_historical_comparison(state_name, season)
+        fc = get_forecast_for_state(
+            _canonical_value("state", state_name), _canonical_value("season", season)
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Forecast failed: {exc}")
+        raise HTTPException(status_code=503, detail=f"No forecast available: {exc}")
 
     weather = {k: fc[k] for k in FORECAST_FEATURES if k in fc}
 
@@ -523,7 +561,10 @@ async def get_forecast(
         weather=weather,
         forecast_spread=fc.get("forecast_spread", {}),
         forecast_confidence=fc.get("forecast_confidence", "unknown"),
-        coverage_pct=fc.get("coverage_pct", 0),
+        season_period=fc["season_period"],
+        coverage_pct=fc["coverage_pct"],
+        observed_pct=fc["observed_pct"],
+        normal_pct=fc["normal_pct"],
         forecast_horizon_days=fc.get("forecast_horizon_days", 0),
         historical_baseline=fc.get("historical_baseline"),
         historical_delta=fc.get("historical_delta"),
@@ -640,7 +681,8 @@ async def predict_yield(
     forecast_confidence = None
     forecast_spread = None
     forecast_warning = None
-    historical_yield = None
+    season_period = None
+    normal_yield = None
     yield_delta = None
 
     try:
@@ -650,9 +692,16 @@ async def predict_yield(
             forecast_confidence = fc.get("forecast_confidence")
             forecast_spread = fc.get("forecast_spread")
             forecast_warning = fc.get("warning")
+            season_period = fc.get("season_period")
+            # The model cannot extrapolate its year trend past the training data.
+            years = (state.schema or {}).get("unique_crop_year")
+            request.crop_year = int(max(years)) if years else 2014
         else:
-            weather = get_weather_for_state(
-                request.state, year=request.crop_year
+            weather = get_season_weather(
+                request.state, request.season, request.crop_year
+            )
+            season_period = season_label(
+                season_months(request.season, request.crop_year)
             )
         if not is_complete_weather(weather):
             raise ValueError("weather data is incomplete")
@@ -713,12 +762,10 @@ async def predict_yield(
         )
         prediction = max(0.0, float(state.booster.predict(dmat)[0]))
 
-        # If forecast mode, also compute historical baseline for delta
+        # In forecast mode, also estimate the yield under normal weather
         if forecast:
             try:
-                hist_weather = get_weather_for_state(
-                    request.state, year=request.crop_year
-                )
+                hist_weather = get_season_normal(request.state, request.season)
                 hist_row = dict(row)
                 for feat in WEATHER_FEATURES:
                     hist_row[feat] = hist_weather.get(feat)
@@ -733,14 +780,14 @@ async def predict_yield(
                     hist_arr,
                     feature_names=state.output_feature_names or None,
                 )
-                historical_yield = max(
+                normal_yield = max(
                     0.0, float(state.booster.predict(hist_dmat)[0])
                 )
-                yield_delta = round(prediction - historical_yield, 4)
+                yield_delta = round(prediction - normal_yield, 4)
             except Exception:
                 pass
 
-        version = "3.2.0"
+        version = "4.0.0"
         if state.metadata:
             version = state.metadata.get("model_version", version)
 
@@ -752,6 +799,7 @@ async def predict_yield(
             crop_year=request.crop_year,
             area=request.area,
             weather_source=weather_source,
+            season_period=season_period,
             weather=weather,
             irrigation_pct=round(irrigation_val, 1),
             irrigation_source=irrigation_source,
@@ -760,8 +808,8 @@ async def predict_yield(
             forecast_confidence=forecast_confidence,
             forecast_spread=forecast_spread,
             forecast_warning=forecast_warning,
-            historical_yield=(
-                round(historical_yield, 4) if historical_yield else None
+            normal_yield=(
+                round(normal_yield, 4) if normal_yield is not None else None
             ),
             yield_delta=yield_delta,
             model_version=version,

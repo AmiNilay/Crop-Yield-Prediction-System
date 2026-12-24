@@ -23,7 +23,7 @@ _STATE_COORDINATES: Dict[str, Tuple[float, float]] = {
     "Gujarat": (22.2587, 71.1924),
     "Haryana": (29.0588, 76.0856),
     "Himachal Pradesh": (31.1048, 77.1734),
-    "Jammu and Kashmir": (33.7782, 76.5762),
+    "Jammu and Kashmir": (32.7266, 74.8570),  # Jammu plains: the centroid is high Himalaya
     "Jharkhand": (23.6102, 85.2799),
     "Karnataka": (15.3173, 75.7139),
     "Kerala": (10.8505, 76.2711),
@@ -37,13 +37,17 @@ _STATE_COORDINATES: Dict[str, Tuple[float, float]] = {
     "Orissa": (20.9517, 85.0985),  # Legacy name
     "Punjab": (31.1471, 75.3412),
     "Rajasthan": (27.0238, 74.2179),
-    "Sikkim": (27.5330, 88.5122),
+    "Sikkim": (27.1700, 88.3600),  # farming south, not the mountain centroid
     "Tamil Nadu": (11.1271, 78.6569),
     "Telangana": (18.1124, 79.0193),
     "Tripura": (23.9408, 91.9882),
     "Uttar Pradesh": (26.8467, 80.9462),
     "Uttarakhand": (30.0668, 79.0193),
     "West Bengal": (22.9868, 87.8550),
+    "Andaman And Nicobar Islands": (11.7401, 92.6586),
+    "Chandigarh": (30.7333, 76.7794),
+    "Dadra And Nagar Haveli": (20.1809, 73.0169),
+    "Puducherry": (11.9416, 79.8083),
 }
 
 # All-India centroid (fallback)

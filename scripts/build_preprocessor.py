@@ -35,10 +35,7 @@ from src.components.irrigation_data import (
     IRRIGATION_FEATURE,
     enrich_dataframe_with_irrigation,
 )
-from src.components.weather_data import (
-    WEATHER_FEATURES,
-    enrich_dataframe_with_weather,
-)
+from src.components.season_weather import WEATHER_FEATURES, add_season_weather
 from src.utils.common import save_object
 
 MODELS_DIR = PROJECT_ROOT / "models"
@@ -121,7 +118,7 @@ def enrich(df: pd.DataFrame) -> pd.DataFrame:
     if missing_wx:
         print(f"  Enriching with weather ({len(missing_wx)} features)...")
         try:
-            df = enrich_dataframe_with_weather(df, state_col="state")
+            df = add_season_weather(df)
         except Exception as exc:
             print(f"  WARNING: Weather enrichment failed: {exc}")
             for feat in WEATHER_FEATURES:

@@ -45,17 +45,18 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 from src.components.weather_data import (
-    PERIOD_LABEL,
-    WEATHER_FEATURES,
-    enrich_dataframe_with_weather,
     get_weather_for_state,
     is_complete_weather,
 )
-from src.components.forecast_data import (
-    FORECAST_FEATURES,
-    get_forecast_for_state,
-    get_forecast_with_historical_comparison,
+from src.components.season_weather import (
+    WEATHER_FEATURES,
+    add_season_weather,
+    get_season_normal,
+    get_season_weather,
+    season_label,
+    season_months,
 )
+from src.components.forecast_data import get_forecast_for_state
 from src.components.weather_risk import (
     assess_all_states,
     assess_state_risk,
@@ -231,7 +232,7 @@ COLUMN_DISPLAY: Dict[str, str] = {
     "crop": "Crop", "state": "State", "season": "Season",
     "crop_year": "Year", "area": "Area (Ha)",
     "yield": "Yield (q/ha)", "mean_temperature": "Avg Temp (\u00b0C)",
-    "total_precipitation": "Rainfall (mm/yr)",
+    "total_precipitation": "Season Rainfall (mm)",
     "mean_relative_humidity": "Humidity (%)",
     "mean_solar_radiation": "Solar Rad (MJ/m\u00b2/day)",
     "irrigation_coverage_pct": "Irrigation (%)",
@@ -423,7 +424,7 @@ def load_shap_explainer():
                         bg_df = pd.read_csv(csv_path)
                         bg_df = clean_columns(bg_df)
                         for enrich_fn, feat in [
-                            (enrich_dataframe_with_weather, WEATHER_FEATURES),
+                            (lambda d, state_col: add_season_weather(d), WEATHER_FEATURES),
                             (enrich_dataframe_with_irrigation, IRRIGATION_FEATURE),
                             (enrich_dataframe_with_fertilizer, FERTILIZER_FEATURE),
                         ]:
@@ -464,7 +465,7 @@ def load_dataset():
                     missing_wx = [c for c in WEATHER_FEATURES if c not in df.columns]
                     if missing_wx:
                         try:
-                            df = enrich_dataframe_with_weather(df, state_col="state")
+                            df = add_season_weather(df)
                         except Exception:
                             for feat in WEATHER_FEATURES:
                                 if feat not in df.columns:
@@ -650,13 +651,18 @@ with st.sidebar:
         year_options = schema.get("unique_crop_year", list(range(1997, 2015)))
         if not year_options:
             year_options = list(range(1997, 2015))
-        year_val = st.slider(
-            "Crop Year",
-            int(min(year_options)),
-            int(max(year_options)),
-            int(max(year_options)),
-            step=1,
-        )
+        if use_forecast:
+            # The model cannot extrapolate its year trend past the training data.
+            year_val = int(max(year_options))
+        else:
+            year_val = st.slider(
+                "Crop Year",
+                int(min(year_options)),
+                int(max(year_options)),
+                int(max(year_options)),
+                step=1,
+                help="Year the season starts in",
+            )
         user_inputs["crop_year"] = int(year_val)
 
         selected_state = user_inputs.get("state", "")
@@ -680,24 +686,24 @@ with st.sidebar:
                         f'<div class="forecast-card">'
                         f'<small>\U0001f52e Open-Meteo ({lat:.1f}, {lon:.1f})</small><br>'
                         f'<small>T: {wx_preview["mean_temperature"]:.1f}\u00b0C | '
-                        f'R: {_fmt_int(wx_preview["total_precipitation"])}mm/yr | '
+                        f'R: {_fmt_int(wx_preview["total_precipitation"])}mm | '
                         f'H: {wx_preview["mean_relative_humidity"]:.0f}%</small><br>'
                         f'<small>{conf_icon} {wx_preview.get("forecast_confidence", "N/A")} '
-                        f'(coverage: {wx_preview.get("coverage_pct", 0):.0f}%)</small>'
+                        f'confidence \u00b7 {wx_preview["season_period"]}</small>'
                         f"</div>",
                         unsafe_allow_html=True,
                     )
                     if wx_preview.get("warning"):
                         st.caption(f"\u26a0\ufe0f {wx_preview['warning']}")
                 else:
-                    wx_preview = get_weather_for_state(
-                        str(selected_state), year=selected_year
+                    wx_preview = get_season_weather(
+                        str(selected_state), selected_season, selected_year
                     )
                     lat, lon = get_coordinates(str(selected_state))
                     st.markdown(
                         f'<div class="weather-card">'
                         f'<small>\U0001f570\ufe0f NASA POWER ({lat:.1f}, {lon:.1f}) '
-                        f"\u2014 {selected_year}</small><br>"
+                        f"\u2014 {season_label(season_months(selected_season, selected_year))}</small><br>"
                         f'<small>T: {wx_preview["mean_temperature"]:.1f}\u00b0C | '
                         f'R: {_fmt_int(wx_preview["total_precipitation"])}mm | '
                         f'H: {wx_preview["mean_relative_humidity"]:.0f}%</small>'
@@ -706,8 +712,12 @@ with st.sidebar:
                     )
 
                 if not use_forecast:
+                    # Risk thresholds are annual, so use the calendar year.
                     risk_result = assess_state_risk(
-                        str(selected_state), weather=wx_preview
+                        str(selected_state),
+                        weather=get_weather_for_state(
+                            str(selected_state), year=selected_year
+                        ),
                     )
                     st.markdown(
                         _risk_badge_html(
@@ -717,27 +727,15 @@ with st.sidebar:
                         unsafe_allow_html=True,
                     )
 
-                if st.button(
-                    "\U0001f504 Refresh weather data",
+                if use_forecast and st.button(
+                    "\U0001f504 Refresh forecast",
                     use_container_width=True,
-                    help="Re-fetch weather from API and clear cached data",
+                    help="Fetch the latest forecast",
                 ):
-                    try:
-                        load_dataset.clear()
-                        compute_evaluation_metrics.clear()
-                        if use_forecast:
-                            from src.components.forecast_data import clear_cache
+                    from src.components.forecast_data import clear_cache
 
-                            clear_cache()
-                        else:
-                            get_weather_for_state(
-                                str(selected_state),
-                                year=selected_year,
-                                force_refresh=True,
-                            )
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Failed: {exc}")
+                    clear_cache()
+                    st.rerun()
 
             except Exception:
                 pass
@@ -809,13 +807,18 @@ with st.sidebar:
 
         # Auto-fill weather features
         weather_error = None
+        season_text = ""
         if selected_state:
             try:
                 if use_forecast:
                     wx = get_forecast_for_state(selected_state, selected_season)
+                    season_text = wx.get("season_period", "")
                 else:
-                    wx = get_weather_for_state(
-                        str(selected_state), year=selected_year
+                    wx = get_season_weather(
+                        str(selected_state), selected_season, selected_year
+                    )
+                    season_text = season_label(
+                        season_months(selected_season, selected_year)
                     )
                 if not is_complete_weather(wx):
                     raise ValueError("weather data is incomplete")
@@ -836,8 +839,8 @@ with st.sidebar:
             print(f"[ERROR] Weather unavailable: {weather_error}")
             st.error(
                 "Weather data is unavailable for this selection, so no "
-                "prediction can be made. Click Predict Yield to retry, or "
-                "choose another season, year or weather source."
+                f"prediction can be made. {weather_error}. Click Predict Yield "
+                "to retry, or choose another season, year or weather source."
             )
 
 
@@ -882,9 +885,7 @@ with tab_predict:
         if use_forecast and prediction is not None:
             hist_inputs = dict(user_inputs)
             try:
-                hist_wx = get_weather_for_state(
-                    str(selected_state), year=selected_year
-                )
+                hist_wx = get_season_normal(str(selected_state), selected_season)
                 for feat in WEATHER_FEATURES:
                     hist_inputs[feat] = hist_wx.get(feat, 0.0)
                 hist_df = pd.DataFrame([hist_inputs], columns=feature_cols)
@@ -910,7 +911,7 @@ with tab_predict:
                         delta_html = (
                             f'<p style="font-size:0.9rem;color:#ffe082;'
                             f'margin-top:0.5rem;">'
-                            f"{arrow} {delta:+.2f} q/ha vs historical baseline"
+                            f"{arrow} {delta:+.2f} q/ha vs normal weather"
                             f"</p>"
                         )
 
@@ -922,7 +923,7 @@ with tab_predict:
                 inputs_line = (
                     f"{crop_name} \u00b7 {user_inputs.get('state', 'N/A')} \u00b7 "
                     f"{user_inputs.get('season', 'N/A')} "
-                    f"{int(user_inputs.get('crop_year', 0))} \u00b7 "
+                    f"({season_text}) \u00b7 "
                     f"{float(user_inputs.get('area', 0)):,.1f} ha"
                 )
 
@@ -993,27 +994,25 @@ with tab_predict:
             if selected_state:
                 try:
                     if use_forecast:
-                        fc = get_forecast_with_historical_comparison(
-                            selected_state, selected_season
+                        fc = get_forecast_for_state(
+                            str(selected_state), selected_season
                         )
                         spread = fc.get("forecast_spread", {})
                         delta = fc.get("historical_delta", {})
 
                         st.markdown(
                             f"#### \U0001f52e Climate Forecast \u2014 "
-                            f"{selected_state} (Next {selected_season})"
+                            f"{selected_state}, {fc['season_period']}"
                         )
                         conf_icon = _confidence_icon(
                             fc.get("forecast_confidence", "")
                         )
                         st.caption(
-                            f"{conf_icon} Confidence: "
-                            f"{fc.get('forecast_confidence', 'N/A')} "
-                            f"\u00b7 Coverage: {fc.get('coverage_pct', 0):.0f}% "
-                            f"(share of the 180-day forecast that falls in this season) "
-                            f"\u00b7 Horizon: "
-                            f"{fc.get('forecast_horizon_days', 0)} days "
-                            f"\u00b7 Source: Open-Meteo (CC-BY 4.0)"
+                            f"{conf_icon} Confidence: {fc['forecast_confidence']} "
+                            f"\u00b7 {fc['observed_pct']:.0f}% of the season observed, "
+                            f"{fc['coverage_pct']:.0f}% forecast, "
+                            f"{fc['normal_pct']:.0f}% assumed normal "
+                            f"\u00b7 Weather data by Open-Meteo.com (CC BY 4.0)"
                         )
                         if fc.get("warning"):
                             st.warning(fc["warning"])
@@ -1027,12 +1026,12 @@ with tab_predict:
                             "Temperature",
                             f"{tv:.1f} \u00b0C \u00b1 {ts:.1f}",
                             delta=(
-                                f"{td:+.1f}\u00b0C vs hist"
+                                f"{td:+.1f}\u00b0C vs normal"
                                 if abs(td) > 0.3
                                 else None
                             ),
                             delta_color="inverse" if td > 2 else "normal",
-                            help="Temperature \u00b1 variation over the season",
+                            help="Temperature \u00b1 usual year-to-year variation",
                         )
 
                         rv = fc["total_precipitation"]
@@ -1040,12 +1039,12 @@ with tab_predict:
                         rd = delta.get("total_precipitation", 0) if delta else 0
                         wc2.metric(
                             "Rainfall",
-                            f"{_fmt_int(rv)}mm/yr \u00b1 {_fmt_int(rs)}",
+                            f"{_fmt_int(rv)}mm \u00b1 {_fmt_int(rs)}",
                             delta=(
-                                f"{rd:+.0f}mm vs hist" if abs(rd) > 50 else None
+                                f"{rd:+.0f}mm vs normal" if abs(rd) > 50 else None
                             ),
                             delta_color="off",
-                            help="Annualized precipitation \u00b1 variation over the season",
+                            help="Season rainfall \u00b1 usual year-to-year variation",
                         )
 
                         hv = fc["mean_relative_humidity"]
@@ -1055,9 +1054,9 @@ with tab_predict:
                             "Humidity",
                             f"{hv:.0f}% \u00b1 {hs:.0f}",
                             delta=(
-                                f"{hd:+.1f}% vs hist" if abs(hd) > 2 else None
+                                f"{hd:+.1f}% vs normal" if abs(hd) > 2 else None
                             ),
-                            help="Relative humidity \u00b1 variation over the season",
+                            help="Relative humidity \u00b1 usual year-to-year variation",
                         )
 
                         sv = fc["mean_solar_radiation"]
@@ -1067,24 +1066,25 @@ with tab_predict:
                             "Solar Radiation",
                             f"{sv:.1f} MJ/m\u00b2/d \u00b1 {ss:.1f}",
                             delta=(
-                                f"{sd:+.1f} vs hist" if abs(sd) > 0.5 else None
+                                f"{sd:+.1f} vs normal" if abs(sd) > 0.5 else None
                             ),
-                            help="Shortwave irradiance \u00b1 variation over the season",
+                            help="Shortwave irradiance \u00b1 usual year-to-year variation",
                         )
 
                     else:
-                        wx = get_weather_for_state(
-                            str(selected_state), year=selected_year
+                        wx = get_season_weather(
+                            str(selected_state), selected_season, selected_year
                         )
                         lat, lon = get_coordinates(str(selected_state))
                         st.markdown(
                             f"#### Climate Context \u2014 "
-                            f"{selected_state} ({selected_year})"
+                            f"{selected_state}, "
+                            f"{season_label(season_months(selected_season, selected_year))}"
                         )
                         st.caption(f"NASA POWER ({lat:.2f}\u00b0N, {lon:.2f}\u00b0E)")
                         wc1, wc2, wc3, wc4 = st.columns(4)
                         wc1.metric("Avg Temperature", f"{wx['mean_temperature']:.1f} \u00b0C")
-                        wc2.metric("Annual Rainfall", f"{_fmt_int(wx['total_precipitation'])} mm")
+                        wc2.metric("Season Rainfall", f"{_fmt_int(wx['total_precipitation'])} mm")
                         wc3.metric("Relative Humidity", f"{wx['mean_relative_humidity']:.0f}%")
                         wc4.metric(
                             "Solar Radiation",
@@ -1200,6 +1200,10 @@ with tab_predict:
                         fmt_val = f"{val:.1f}"
                 else:
                     fmt_val = str(val)
+
+                if col_name == "crop_year" and use_forecast:
+                    fmt_val = f"{fmt_val} (latest training year)"
+                    src = "\u2014"
 
                 summary_rows.append(
                     {"Feature": display_val, "Value": fmt_val, "Source": src}
@@ -1528,7 +1532,7 @@ with tab_data:
             with st.expander("Weather vs Yield (NASA POWER)"):
                 wx_labels = {
                     "mean_temperature": "Avg Temp (\u00b0C)",
-                    "total_precipitation": "Rainfall (mm/yr)",
+                    "total_precipitation": "Season Rainfall (mm)",
                     "mean_relative_humidity": "Humidity (%)",
                     "mean_solar_radiation": "Solar Rad (MJ/m\u00b2/day)",
                 }
@@ -1856,7 +1860,7 @@ with tab_info:
     st.divider()
     col_a, col_b, col_c = st.columns(3)
     with col_a:
-        st.metric("Model", "XGBRegressor v3.2")
+        st.metric("Model", "XGBRegressor v4.0")
     with col_b:
         if HAS_XGB:
             st.metric("XGBoost", xgb.__version__)
@@ -1870,7 +1874,7 @@ with tab_info:
             | Feature | Source | License |
             |---------|--------|---------|
             | Crop yields | Kaggle "Crop Production in India" (246K, sampled 50K) | CC0 |
-            | Historical weather | NASA POWER API (calendar-year averages per state) | Public Domain |
+            | Historical weather | NASA POWER API (growing-season averages per state) | Public Domain |
             | Seasonal forecast | Open-Meteo Seasonal Forecast (ECMWF SEAS5) | CC-BY 4.0 |
             | Irrigation | Agriculture Census 2015-16 | Govt. of India |
             | NPK Fertilizer | Dept. of Fertilizers, MoCF | Govt. of India |
@@ -1947,7 +1951,7 @@ with tab_info:
 
 st.divider()
 st.caption(
-    "Crop Yield Prediction v3.2.3 \u00b7 50K district-level records "
+    "Crop Yield Prediction v4.0.0 \u00b7 50K district-level records "
     "\u00b7 Historical: NASA POWER \u00b7 Forecast: Open-Meteo (CC-BY 4.0) "
     "\u00b7 Inputs: Irrigation + NPK (overridable) "
     "\u00b7 Built with Streamlit, XGBoost, SHAP"

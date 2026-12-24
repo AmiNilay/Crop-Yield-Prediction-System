@@ -1,6 +1,10 @@
+from datetime import date
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import src.components.forecast_data as fd
+import src.components.season_weather as sw
 import src.components.weather_data as wd
 
 APP = str(wd.PROJECT_ROOT / "dashboard" / "app.py")
@@ -51,3 +55,20 @@ def test_model_tab_reports_held_out_metrics(app):
     values = {m.label: m.value for m in app.metric}
     assert values["R\u00b2 Score"] == "0.9165"
     assert any("10,000 records held out" in m.value for m in app.markdown)
+
+
+def test_forecast_prediction_shows_the_forecast_season(app, monkeypatch):
+    zero = dict.fromkeys(fd._VARIABLES, 0.0)
+    now = date.today()
+    start = now.year * 12 + now.month - 1
+    months = [sw.Month(i // 12, i % 12 + 1) for i in range(start, start + 7)]
+    monkeypatch.setattr(fd, "_fetch_anomalies", lambda *a: dict.fromkeys(months, zero))
+
+    next(s for s in app.selectbox if s.label == "Season").select("WHOLE YEAR")
+    app.radio[0].set_value("Next-Season Forecast (Open-Meteo)")
+    click_predict(app)
+    assert not app.exception
+    assert not app.error
+    period = sw.season_label(sw.current_or_next_season("WHOLE YEAR", now))
+    assert period in yield_cards(app)[0].value
+    assert any("assumed normal" in c.value for c in app.caption)

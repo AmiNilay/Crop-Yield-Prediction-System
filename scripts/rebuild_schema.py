@@ -24,10 +24,7 @@ from src.components.irrigation_data import (
     IRRIGATION_FEATURE,
     enrich_dataframe_with_irrigation,
 )
-from src.components.weather_data import (
-    WEATHER_FEATURES,
-    enrich_dataframe_with_weather,
-)
+from src.components.season_weather import WEATHER_FEATURES, add_season_weather
 
 MODELS_DIR = Path("models")
 DATA_RAW_DIR = Path("data") / "raw"
@@ -102,7 +99,7 @@ def main():
         missing = [c for c in WEATHER_FEATURES if c not in df.columns]
         if missing and "state" in df.columns:
             try:
-                df = enrich_dataframe_with_weather(df, state_col="state")
+                df = add_season_weather(df)
             except Exception:
                 for f in WEATHER_FEATURES:
                     if f not in df.columns:

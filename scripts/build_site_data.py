@@ -19,7 +19,7 @@ import xgboost as xgb
 
 from src.components.fertilizer_data import enrich_dataframe_with_fertilizer
 from src.components.irrigation_data import enrich_dataframe_with_irrigation
-from src.components.weather_data import enrich_dataframe_with_weather
+from src.components.season_weather import add_season_weather
 
 MIN_RECORDS = 10
 YEAR = 2014
@@ -39,12 +39,9 @@ def main() -> None:
     table = table[table["n"] >= MIN_RECORDS].reset_index()
 
     rows = table[KEYS + ["area"]].assign(crop_year=YEAR)
-    for enrich in (
-        enrich_dataframe_with_weather,
-        enrich_dataframe_with_irrigation,
-        enrich_dataframe_with_fertilizer,
-    ):
-        rows = enrich(rows, state_col="state")
+    rows = add_season_weather(rows)
+    rows = enrich_dataframe_with_irrigation(rows)
+    rows = enrich_dataframe_with_fertilizer(rows)
     X = joblib.load(models / "preprocessor.pkl").transform(rows[schema["feature_columns"]])
     booster = xgb.Booster()
     booster.load_model(str(models / "model.json"))

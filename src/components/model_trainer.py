@@ -18,7 +18,7 @@ from src.utils.evaluation import regression_metrics
 # ---------------------------------------------------------------------------
 RANDOM_SEED: int = 42
 R2_THRESHOLD: float = 0.1
-MODEL_VERSION: str = "3.2.0"
+MODEL_VERSION: str = "4.0.0"
 
 
 @dataclass

@@ -45,10 +45,7 @@ from src.components.irrigation_data import (
     IRRIGATION_FEATURE,
     enrich_dataframe_with_irrigation,
 )
-from src.components.weather_data import (
-    WEATHER_FEATURES,
-    enrich_dataframe_with_weather,
-)
+from src.components.season_weather import WEATHER_FEATURES, add_season_weather
 from src.logging.logger import logging
 from src.utils.evaluation import (
     SPLIT_SEED,
@@ -174,7 +171,7 @@ def main() -> None:
     # Enrich with weather data
     print("\n  Enriching with NASA POWER weather data...")
     try:
-        df = enrich_dataframe_with_weather(df, state_col="state")
+        df = add_season_weather(df)
     except Exception as exc:
         print(f"  WARNING: Weather enrichment failed: {exc}")
         for feat in WEATHER_FEATURES:

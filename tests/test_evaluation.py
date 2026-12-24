@@ -7,17 +7,16 @@ import pytest
 import xgboost as xgb
 
 import src.components.data_ingestion as ingestion
-import src.components.weather_data as wd
 from src.components.fertilizer_data import enrich_dataframe_with_fertilizer
 from src.components.irrigation_data import enrich_dataframe_with_irrigation
+from src.components.season_weather import PROJECT_ROOT as ROOT
+from src.components.season_weather import add_season_weather
 from src.utils.evaluation import (
     group_mean_baseline,
     per_crop_metrics,
     regression_metrics,
     split_train_test,
 )
-
-ROOT = wd.PROJECT_ROOT
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +37,8 @@ def test_training_uses_the_shared_split(dataset, tmp_path, monkeypatch):
 
 def test_published_metrics_match_the_shipped_model(dataset):
     """Metadata and website figures must be what the model scores today."""
-    df = enrich_dataframe_with_weather_offline(dataset)
+    df = add_season_weather(dataset)
+    df = enrich_dataframe_with_fertilizer(enrich_dataframe_with_irrigation(df))
     train, test = split_train_test(df)
     assert not set(train.index) & set(test.index)
     X = joblib.load(ROOT / "models" / "preprocessor.pkl").transform(test)
@@ -59,8 +59,3 @@ def test_published_metrics_match_the_shipped_model(dataset):
     assert site["overall"]["r2"] == published["test_metrics"]["r2"]
     for crop, m in site["crops"].items():
         assert m == {k: published["per_crop"][crop][k] for k in m}
-
-
-def enrich_dataframe_with_weather_offline(df):
-    df = wd.enrich_dataframe_with_weather(df.copy())
-    return enrich_dataframe_with_fertilizer(enrich_dataframe_with_irrigation(df))

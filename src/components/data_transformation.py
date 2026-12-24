@@ -34,7 +34,7 @@ from src.components.irrigation_data import (
     IRRIGATION_FEATURE,
     enrich_dataframe_with_irrigation,
 )
-from src.components.weather_data import WEATHER_FEATURES, enrich_dataframe_with_weather
+from src.components.season_weather import WEATHER_FEATURES, add_season_weather
 from src.exception.exception import CustomException
 from src.logging.logger import logging
 from src.utils.common import save_object
@@ -138,8 +138,8 @@ class DataTransformation:
 
     @staticmethod
     def enrich_with_weather(df: pd.DataFrame) -> pd.DataFrame:
-        """Add NASA POWER weather features to the DataFrame."""
-        return enrich_dataframe_with_weather(df, state_col="state")
+        """Add NASA POWER growing-season weather to the DataFrame."""
+        return add_season_weather(df)
 
     @staticmethod
     def enrich_with_irrigation(df: pd.DataFrame) -> pd.DataFrame:

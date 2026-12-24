@@ -35,10 +35,9 @@ def offline(monkeypatch, tmp_path):
         raise ConnectionError("network disabled in tests")
 
     monkeypatch.setattr("requests.get", no_network)
-    monkeypatch.setattr(weather_data, "_RATE_LIMIT_SLEEP", 0)
     for module, name in (
         (weather_data, "weather_cache.json"),
-        (forecast_data, "forecast_cache.json"),
+        (forecast_data, "season_forecast_cache.json"),
     ):
         monkeypatch.setattr(module, "CACHE_DIR", tmp_path)
         monkeypatch.setattr(module, "CACHE_PATH", tmp_path / name)

@@ -51,7 +51,7 @@ def test_unknown_value_is_rejected(client, field):
 @pytest.mark.parametrize(
     "query,source,function",
     [
-        ("", "historical", "get_weather_for_state"),
+        ("", "historical", "get_season_weather"),
         ("?forecast=true", "forecast", "get_forecast_for_state"),
     ],
 )
@@ -83,3 +83,16 @@ def test_forecast_prediction_is_labelled_forecast(
     body = predict(client, "?forecast=true").json()
     assert body["weather_source"] == "forecast"
     assert body["weather"] == complete_weather
+    assert body["crop_year"] == 2014
+    assert body["yield_delta"] == pytest.approx(
+        body["predicted_yield"] - body["normal_yield"], abs=0.001
+    )
+
+
+def test_past_weather_matches_the_season(client):
+    body = predict(client).json()
+    assert body["season_period"] == "Nov 2014 to Mar 2015"
+    shown = client.get(
+        "/api/v1/weather", params={"state": "Punjab", "year": 2014, "season": "RABI"}
+    ).json()
+    assert shown["weather"] == body["weather"]

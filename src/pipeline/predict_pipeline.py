@@ -21,10 +21,10 @@ from src.components.irrigation_data import (
     IRRIGATION_FEATURE,
     get_irrigation_for_state,
 )
-from src.components.weather_data import (
+from src.components.season_weather import (
     WEATHER_FEATURES,
-    enrich_dataframe_with_weather,
-    get_weather_for_state,
+    add_season_weather,
+    get_season_weather,
 )
 from src.exception.exception import CustomException
 from src.logging.logger import logging
@@ -68,7 +68,7 @@ class PredictPipeline:
         try:
             missing_weather = [c for c in WEATHER_FEATURES if c not in features.columns]
             if missing_weather:
-                features = enrich_dataframe_with_weather(features, state_col="state")
+                features = add_season_weather(features)
             if IRRIGATION_FEATURE not in features.columns:
                 from src.components.irrigation_data import enrich_dataframe_with_irrigation
                 features = enrich_dataframe_with_irrigation(features, state_col="state")
@@ -119,12 +119,12 @@ class CustomData:
     def get_data_as_dataframe(self) -> pd.DataFrame:
         """Return a single-row DataFrame with all required features.
 
-        Weather is auto-fetched based on state + crop_year.
+        Weather is looked up by state, season and crop_year.
         Irrigation and NPK use farmer overrides if provided,
         otherwise fall back to state averages.
         """
         try:
-            weather = get_weather_for_state(self.state, year=self.crop_year)
+            weather = get_season_weather(self.state, self.season, self.crop_year)
 
             # Irrigation: override or state average
             if self.irrigation_override is not None:

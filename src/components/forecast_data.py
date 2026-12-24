@@ -1,588 +1,278 @@
-"""
-src/components/forecast_data.py
+"""Season weather forecasts on the same scale as the model's training data.
 
-Open-Meteo Seasonal Forecast API for crop yield prediction.
+Open-Meteo's raw seasonal values are not bias-corrected, so they cannot be
+mixed with NASA POWER records. This module uses Open-Meteo's monthly
+*anomalies* (forecast minus that model's own normal) and adds them to the NASA
+normals. A season is assembled from up to three parts:
 
-Provides seasonal weather forecasts compatible with the NASA POWER
-weather_data.py schema. Supports all Indian cropping seasons.
+  1. days already past:           NASA POWER observations
+  2. days inside the forecast:    NASA normal + Open-Meteo anomaly
+  3. days beyond the forecast:    NASA normal
 
-Data Source : Open-Meteo Seasonal Forecast API (ECMWF SEAS5 / EC46)
-License     : CC-BY 4.0 — attribution required
-Endpoint    : https://seasonal-api.open-meteo.com/v1/seasonal
-Free tier   : 10,000 calls/day (non-commercial)
-Resolution  : 36 km, 6-hourly, 51 ensemble members
-
-Attribution (required):
-    "Weather data by Open-Meteo.com"
-
-Usage:
-    from src.components.forecast_data import (
-        fetch_seasonal_forecast,
-        get_forecast_for_state,
-        get_forecast_with_historical_comparison,
-        FORECAST_FEATURES,
-    )
-
-    # Direct lat/lon
-    wx = fetch_seasonal_forecast(30.7, 76.8, "KHARIF")
-
-    # State-based (cached)
-    wx = get_forecast_for_state("Punjab", "RABI")
-
-    # With historical delta
-    wx = get_forecast_with_historical_comparison("Punjab", "RABI")
+Source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5 ensemble mean).
+Licence: CC BY 4.0, attribution "Weather data by Open-Meteo.com".
 """
 
+import copy
 import json
 import logging
-import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import requests
 
+from src.components import weather_data
+from src.components.season_weather import (
+    RAIN,
+    WEATHER_FEATURES,
+    Month,
+    WeatherUnavailableError,
+    combine,
+    current_or_next_season,
+    get_season_normal,
+    month_normal,
+    season_label,
+    season_range,
+    season_variation,
+)
 from src.utils.geo_coords import get_coordinates
 
 logger = logging.getLogger(__name__)
 
-# ===========================================================================
-#  Constants
-# ===========================================================================
-
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent.parent
 CACHE_DIR: Path = PROJECT_ROOT / "data" / "processed"
-CACHE_PATH: Path = CACHE_DIR / "forecast_cache.json"
+CACHE_PATH: Path = CACHE_DIR / "season_forecast_cache.json"
+CACHE_TTL: timedelta = timedelta(days=3)
 
 FORECAST_API_URL: str = "https://seasonal-api.open-meteo.com/v1/seasonal"
-FORECAST_DAYS: int = 180
+FORECAST_DAYS: int = 210  # the API's maximum, seven months
 REQUEST_TIMEOUT: int = 60
-RATE_LIMIT_SLEEP: float = 1.0
+FORECAST_FEATURES: List[str] = WEATHER_FEATURES
 
-# Cache TTL: 30 days
-CACHE_TTL_SECONDS: int = 30 * 24 * 3600
-
-# Unit conversion: Open-Meteo solar radiation W/m² → NASA POWER MJ/m²/day
-WM2_TO_MJM2DAY: float = 0.0864
-
-# Schema-compatible feature names (must match weather_data.py)
-FORECAST_FEATURES: List[str] = [
-    "mean_temperature",
-    "total_precipitation",
-    "mean_relative_humidity",
-    "mean_solar_radiation",
+_VARIABLES: List[str] = [
+    "temperature_2m_anomaly",       # K
+    "precipitation_anomaly",        # mm per month
+    "dew_point_2m_anomaly",         # K
+    "shortwave_radiation_anomaly",  # MJ/m² per month
 ]
 
-# Season → month numbers
-SEASON_MONTHS: Dict[str, List[int]] = {
-    "KHARIF":     [6, 7, 8, 9, 10],
-    "RABI":       [11, 12, 1, 2, 3],
-    "SUMMER":     [3, 4, 5],
-    "AUTUMN":     [10, 11],
-    "WINTER":     [12, 1, 2],
-    "WHOLE YEAR": list(range(1, 13)),
-}
-
-# Forecast confidence thresholds (days from today to mid-season)
-HORIZON_HIGH_DAYS: int = 45
-HORIZON_MEDIUM_DAYS: int = 120
-
-# Open-Meteo variable names → internal names
-_API_VAR_MAP: Dict[str, str] = {
-    "temperature_2m": "temperature_2m",
-    "precipitation": "precipitation",
-    "relative_humidity_2m": "relative_humidity_2m",
-    "shortwave_radiation": "shortwave_radiation",
-}
+_cache: Optional[Dict[str, Any]] = None
 
 
-# ===========================================================================
-#  Cache Management
-# ===========================================================================
+# ---------------------------------------------------------------------------
+#  Cache
+# ---------------------------------------------------------------------------
 
-def _load_cache() -> Dict[str, Any]:
-    """Load forecast cache from disk."""
-    if not CACHE_PATH.exists():
-        return {}
-    try:
-        with open(CACHE_PATH, "r", encoding="utf-8") as f:
-            cache = json.load(f)
-        logger.info("Loaded forecast cache: %d entries", len(cache))
-        return cache
-    except Exception as exc:
-        logger.warning("Failed to load forecast cache: %s", exc)
-        return {}
+def _get_cache() -> Dict[str, Any]:
+    global _cache
+    if _cache is None:
+        try:
+            _cache = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            _cache = {}
+        except Exception as exc:
+            logger.warning("Ignoring unreadable forecast cache: %s", exc)
+            _cache = {}
+    return _cache
 
 
 def _save_cache(cache: Dict[str, Any]) -> None:
-    """Persist forecast cache to disk."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        with open(CACHE_PATH, "w", encoding="utf-8") as f:
-            json.dump(cache, f, indent=2, default=str)
-        logger.info("Saved forecast cache: %d entries", len(cache))
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        CACHE_PATH.write_text(json.dumps(cache), encoding="utf-8")
     except Exception as exc:
-        logger.error("Failed to save forecast cache: %s", exc)
+        logger.error("Could not save forecast cache: %s", exc)
 
 
-def _is_cache_valid(entry: Dict[str, Any]) -> bool:
-    """Check if a cache entry is within TTL."""
-    cached_at = entry.get("cached_at")
-    if not cached_at:
-        return False
-    try:
-        cached_dt = datetime.fromisoformat(str(cached_at))
-        age_seconds = (datetime.now() - cached_dt).total_seconds()
-        return age_seconds < CACHE_TTL_SECONDS
-    except Exception:
-        return False
+def clear_cache() -> None:
+    """Forget cached forecasts, in memory and on disk."""
+    global _cache
+    _cache = None
+    CACHE_PATH.unlink(missing_ok=True)
 
 
-# Module-level cache
-_forecast_cache: Optional[Dict[str, Any]] = None
+# ---------------------------------------------------------------------------
+#  Building a season
+# ---------------------------------------------------------------------------
+
+def _dew_point(temperature: float, humidity: float) -> float:
+    a = np.log(humidity / 100) + 17.625 * temperature / (243.04 + temperature)
+    return 243.04 * a / (17.625 - a)
 
 
-def _get_cache() -> Dict[str, Any]:
-    """Get or initialize module-level forecast cache."""
-    global _forecast_cache
-    if _forecast_cache is None:
-        _forecast_cache = _load_cache()
-    return _forecast_cache
+def _humidity(temperature: float, dew_point: float) -> float:
+    def vapour(t: float) -> float:
+        return np.exp(17.625 * t / (243.04 + t))
+
+    return float(np.clip(100 * vapour(dew_point) / vapour(temperature), 1, 100))
 
 
-# ===========================================================================
-#  Season Logic
-# ===========================================================================
-
-def _normalize_season(season: str) -> str:
-    """Normalize season name to canonical uppercase form."""
-    s = season.strip().upper()
-    aliases = {
-        "WHOLE_YEAR": "WHOLE YEAR",
-        "WHOLEYEAR": "WHOLE YEAR",
-        "ANNUAL": "WHOLE YEAR",
-    }
-    return aliases.get(s, s)
+def apply_anomaly(normal: np.ndarray, anomaly: Dict[str, float], days: int) -> np.ndarray:
+    """Add one month's anomalies to that month's normal daily values."""
+    temperature, rain, humidity, sunlight = normal
+    new_temperature = temperature + anomaly["temperature_2m_anomaly"]
+    dew_point = _dew_point(temperature, humidity) + anomaly["dew_point_2m_anomaly"]
+    return np.array([
+        new_temperature,
+        max(0.0, rain + anomaly["precipitation_anomaly"] / days),
+        _humidity(new_temperature, dew_point),
+        max(0.0, sunlight + anomaly["shortwave_radiation_anomaly"] / days),
+    ])
 
 
-def _get_season_months(season: str) -> List[int]:
-    """Get month numbers for a season."""
-    season = _normalize_season(season)
-    return SEASON_MONTHS.get(season, list(range(1, 13)))
-
-
-def _compute_confidence(horizon_days: int) -> str:
-    """Estimate forecast confidence from horizon."""
-    if horizon_days <= HORIZON_HIGH_DAYS:
-        return "high"
-    elif horizon_days <= HORIZON_MEDIUM_DAYS:
-        return "medium"
-    return "low"
-
-
-def _compute_horizon(
-    timestamps: List[str],
-    season_months: List[int],
-) -> int:
-    """Compute median forecast horizon (days from today to mid-season dates)."""
-    today = datetime.now().date()
-    relevant: List[int] = []
-
-    for ts in timestamps:
-        try:
-            ts_clean = ts.replace("Z", "").split("+")[0]
-            dt = datetime.fromisoformat(ts_clean)
-            if dt.month in season_months:
-                relevant.append((dt.date() - today).days)
-        except Exception:
-            continue
-
-    if not relevant:
-        return FORECAST_DAYS
-
-    return max(0, int(np.median(relevant)))
-
-
-# ===========================================================================
-#  Open-Meteo API
-# ===========================================================================
-
-def _build_api_params(lat: float, lon: float) -> Dict[str, str]:
-    """Build Open-Meteo API query parameters."""
-    variables = ",".join(_API_VAR_MAP.keys())
-    return {
-        "latitude": f"{lat:.4f}",
-        "longitude": f"{lon:.4f}",
-        "six_hourly": variables,
-        "forecast_days": str(FORECAST_DAYS),
-        "timezone": "Asia/Kolkata",
-    }
-
-
-def _fetch_raw_forecast(lat: float, lon: float) -> Dict[str, Any]:
-    """Fetch raw forecast data from Open-Meteo.
-
-    Tries six_hourly parameter first; falls back to hourly.
-    Raises requests.RequestException on network/API failure.
-    """
-    params = _build_api_params(lat, lon)
-
-    logger.info(
-        "Open-Meteo fetch: (%.4f, %.4f), %d days, vars=%s",
-        lat, lon, FORECAST_DAYS, params.get("six_hourly", ""),
-    )
-
+def _fetch_anomalies(lat: float, lon: float) -> Dict[Month, Dict[str, float]]:
     response = requests.get(
-        FORECAST_API_URL, params=params, timeout=REQUEST_TIMEOUT,
+        FORECAST_API_URL,
+        params={
+            "latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}",
+            "monthly": ",".join(_VARIABLES),
+            "forecast_days": FORECAST_DAYS, "timezone": "Asia/Kolkata",
+        },
+        timeout=REQUEST_TIMEOUT,
     )
     response.raise_for_status()
-    data = response.json()
+    monthly = response.json()["monthly"]
+    result = {}
+    for i, stamp in enumerate(monthly["time"]):
+        values = {v: monthly[v][i] for v in _VARIABLES}
+        if all(v is not None for v in values.values()):
+            result[Month(int(stamp[:4]), int(stamp[5:7]))] = values
+    return result
 
-    # Fallback: if six_hourly not in response, retry with hourly
-    if "six_hourly" not in data and "hourly" not in data:
-        logger.info("six_hourly not in response — retrying with hourly parameter")
-        params["hourly"] = params.pop("six_hourly")
-        response = requests.get(
-            FORECAST_API_URL, params=params, timeout=REQUEST_TIMEOUT,
+
+def _observed(state: str, start: date, end: date) -> Optional[np.ndarray]:
+    """Average daily values between two dates, or None if unavailable."""
+    lat, lon = get_coordinates(state)
+    try:
+        raw = weather_data._fetch_nasa_power(
+            lat, lon, start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
         )
-        response.raise_for_status()
-        data = response.json()
+    except Exception as exc:
+        logger.warning("No recent observations for %s: %s", state, exc)
+        return None
+    values = np.array([raw[f] for f in WEATHER_FEATURES], dtype=float)
+    values[RAIN] /= weather_data._DAILY_TO_MM_YEAR
+    return values if np.isfinite(values).all() else None
 
-    return data
 
+def _confidence(near_share: float) -> str:
+    """Rate a forecast by the share observed or due within 30 days.
 
-def _extract_series(data: Dict[str, Any]) -> Dict[str, List]:
-    """Extract time-series arrays from Open-Meteo response.
-
-    Handles both 'six_hourly' and 'hourly' response keys.
-    Fills missing variables with empty lists.
+    Seasonal forecasts lose most of their skill after the first weeks.
     """
-    for key in ("six_hourly", "hourly"):
-        if key in data:
-            raw = data[key]
-            return {
-                "time": raw.get("time", []),
-                "temperature_2m": raw.get("temperature_2m", []),
-                "precipitation": raw.get("precipitation", []),
-                "relative_humidity_2m": raw.get("relative_humidity_2m", []),
-                "shortwave_radiation": raw.get("shortwave_radiation", []),
-            }
-
-    raise ValueError(
-        "Open-Meteo response missing both 'six_hourly' and 'hourly' keys. "
-        f"Response keys: {list(data.keys())}"
-    )
+    if near_share >= 0.7:
+        return "high"
+    return "medium" if near_share >= 0.3 else "low"
 
 
-# ===========================================================================
-#  Aggregation: 6-hourly → Seasonal Statistics
-# ===========================================================================
-
-def _safe_float_list(arr: List, indices: List[int]) -> np.ndarray:
-    """Extract valid floats at given indices, filtering None/NaN."""
-    values = []
-    for i in indices:
-        if i < len(arr) and arr[i] is not None:
-            try:
-                v = float(arr[i])
-                if not np.isnan(v):
-                    values.append(v)
-            except (ValueError, TypeError):
-                continue
-    return np.array(values) if values else np.array([np.nan])
-
-
-def _aggregate_to_season(
-    series: Dict[str, List],
+def build_season_forecast(
+    state: str,
     season: str,
+    anomalies: Dict[Month, Dict[str, float]],
+    today: date,
 ) -> Dict[str, Any]:
-    """Aggregate 6-hourly forecast to seasonal features.
+    """Assemble the current or next run of a season."""
+    months = current_or_next_season(season, today)
+    label = season_label(months)
+    start, end = date(*months[0], 1), date(*months[-1], months[-1].days)
+    total = (end - start).days + 1
 
-    Precipitation: annualized (mean daily × 365.25) to match NASA POWER.
-    Temperature:   mean °C
-    Humidity:      mean %
-    Radiation:     mean W/m² × 0.0864 → MJ/m²/day
+    parts: List[Tuple[float, np.ndarray]] = []
+    past_days = max(0, (today - start).days)
+    observed = (
+        _observed(state, start, today - timedelta(days=1)) if past_days else None
+    )
+    if observed is not None:
+        parts.append((past_days, observed))
 
-    Returns dict with 4 features + forecast metadata.
-    """
-    timestamps = series["time"]
-    season_months = _get_season_months(season)
-
-    if not timestamps:
-        raise ValueError("Empty timestamp array from Open-Meteo")
-
-    # Filter indices to season months
-    season_indices: List[int] = []
-    filtered_ts: List[str] = []
-
-    for i, ts in enumerate(timestamps):
-        try:
-            ts_clean = ts.replace("Z", "").split("+")[0]
-            dt = datetime.fromisoformat(ts_clean)
-            if dt.month in season_months:
-                season_indices.append(i)
-                filtered_ts.append(ts)
-        except Exception:
+    forecast_days = near_days = 0
+    for month in months:
+        first = date(*month, 1)
+        last = date(*month, month.days)
+        normal = month_normal(state, month.month)
+        done = min(max((today - first).days, 0), month.days)
+        if done and observed is None:
+            parts.append((done, normal))
+        remaining = month.days - done
+        if not remaining:
             continue
+        if month in anomalies:
+            parts.append((remaining, apply_anomaly(normal, anomalies[month], month.days)))
+            forecast_days += remaining
+            near_end = min(last, today + timedelta(days=29))
+            near_days += max(0, (near_end - max(first, today)).days + 1)
+        else:
+            parts.append((remaining, normal))
 
-    n_points = len(season_indices)
-    if n_points == 0:
-        raise ValueError(
-            f"No forecast data for season '{season}' (months {season_months}). "
-            f"Season may be entirely beyond the {FORECAST_DAYS}-day forecast horizon."
+    if not forecast_days:
+        raise WeatherUnavailableError(
+            f"The next {season} season ({label}) is beyond the "
+            f"{FORECAST_DAYS // 30}-month forecast"
         )
 
-    # Extract filtered values
-    temp = _safe_float_list(series["temperature_2m"], season_indices)
-    precip = _safe_float_list(series["precipitation"], season_indices)
-    humidity = _safe_float_list(series["relative_humidity_2m"], season_indices)
-    radiation = _safe_float_list(series["shortwave_radiation"], season_indices)
+    weather = combine(parts)
+    low, high = season_range(state, season)
+    limited = []
+    for i, feature in enumerate(WEATHER_FEATURES):
+        value = float(np.clip(weather[feature], low[i], high[i]))
+        if value != weather[feature]:
+            limited.append(feature)
+        weather[feature] = round(value, 2)
 
-    # ── Compute features ──
+    normal_season = get_season_normal(state, season)
+    delta = {f: round(weather[f] - normal_season[f], 2) for f in WEATHER_FEATURES}
+    observed_days = past_days if observed is not None else 0
+    forecast_share = forecast_days / total
+    known_share = (observed_days + forecast_days) / total
 
-    # Temperature: mean (°C)
-    mean_temp = float(np.nanmean(temp))
-
-    # Precipitation: annualize to match NASA POWER format
-    # Each 6h value = mm per 6h. Sum = total mm for the period.
-    # Annualize: (total / n_days) × 365.25
-    n_days = n_points / 4.0  # 4 readings per day
-    season_total_mm = float(np.nansum(precip))
-    if n_days > 0:
-        mean_daily_mm = season_total_mm / n_days
-        total_precip = mean_daily_mm * 365.25
-    else:
-        total_precip = 0.0
-
-    # Humidity: mean (%)
-    mean_humidity = float(np.nanmean(humidity))
-
-    # Radiation: mean W/m² → MJ/m²/day
-    mean_radiation_wm2 = float(np.nanmean(radiation))
-    mean_radiation = mean_radiation_wm2 * WM2_TO_MJM2DAY
-
-    # ── Spread (temporal std dev) ──
-    spread = {
-        "mean_temperature": round(float(np.nanstd(temp)), 2),
-        "total_precipitation": round(float(np.nanstd(precip) * 365.25 / max(n_days, 1) * np.sqrt(4)), 1),
-        "mean_relative_humidity": round(float(np.nanstd(humidity)), 1),
-        "mean_solar_radiation": round(float(np.nanstd(radiation) * WM2_TO_MJM2DAY), 2),
-    }
-
-    # ── Confidence & coverage ──
-    total_possible = len(timestamps)
-    coverage_pct = (n_points / total_possible * 100) if total_possible > 0 else 0.0
-    horizon_days = _compute_horizon(filtered_ts, season_months)
-    confidence = _compute_confidence(horizon_days)
-
-    # ── Warning ──
     warning = None
-    if coverage_pct < 30:
+    if known_share < 0.7:
         warning = (
-            f"Low forecast coverage ({coverage_pct:.0f}%). "
-            f"Season extends beyond the {FORECAST_DAYS}-day forecast horizon."
-        )
-    elif horizon_days > HORIZON_MEDIUM_DAYS:
-        warning = (
-            f"Forecast horizon is {horizon_days} days — "
-            f"accuracy drops significantly beyond {HORIZON_MEDIUM_DAYS} days."
-        )
-    elif horizon_days > HORIZON_HIGH_DAYS:
-        warning = (
-            f"Forecast horizon is {horizon_days} days — "
-            f"treat as indicative trend, not precise prediction."
+            f"Only {known_share:.0%} of this season ({label}) can be observed or "
+            "forecast yet. The rest assumes normal weather."
         )
 
     return {
-        # Core features (drop-in compatible with weather_data.py)
-        "mean_temperature": round(mean_temp, 2),
-        "total_precipitation": round(total_precip, 1),
-        "mean_relative_humidity": round(mean_humidity, 1),
-        "mean_solar_radiation": round(mean_radiation, 2),
-        # Forecast metadata
-        "forecast_spread": spread,
-        "forecast_confidence": confidence,
-        "coverage_pct": round(coverage_pct, 1),
-        "forecast_horizon_days": horizon_days,
-        "data_points": n_points,
-        "season_total_precipitation_mm": round(season_total_mm, 1),
+        **weather,
+        "season_period": label,
+        "coverage_pct": round(forecast_share * 100, 1),
+        "observed_pct": round(observed_days / total * 100, 1),
+        "normal_pct": round((1 - known_share) * 100, 1),
+        "forecast_horizon_days": max(0, ((start + (end - start) / 2) - today).days),
+        "forecast_confidence": _confidence((observed_days + near_days) / total),
+        "forecast_spread": {
+            f: round(v, 2) for f, v in season_variation(state, season).items()
+        },
+        "limited_to_record": limited,
+        "historical_baseline": {f: round(v, 2) for f, v in normal_season.items()},
+        "historical_delta": delta,
+        "historical_delta_pct": {
+            f: round(delta[f] / abs(normal_season[f]) * 100, 1) for f in WEATHER_FEATURES
+        },
         "warning": warning,
-        "source": "Open-Meteo Seasonal Forecast (ECMWF SEAS5)",
+        "source": "Open-Meteo seasonal anomalies (ECMWF SEAS5) on NASA POWER normals",
         "attribution": "Weather data by Open-Meteo.com",
     }
 
 
-# ===========================================================================
-#  Public API
-# ===========================================================================
-
-def fetch_seasonal_forecast(
-    lat: float,
-    lon: float,
-    season: str,
-    months_ahead: int = 6,
-) -> Dict[str, Any]:
-    """Fetch seasonal weather forecast for coordinates and season.
-
-    Direct API call — no caching. Use get_forecast_for_state() for
-    cached state-based lookups.
-
-    Args:
-        lat: Latitude
-        lon: Longitude
-        season: KHARIF, RABI, SUMMER, AUTUMN, WINTER, WHOLE YEAR
-        months_ahead: Forecast horizon (default 6)
-
-    Returns:
-        Dict with 4 weather features (same keys as weather_data.py)
-        plus forecast_spread, forecast_confidence, coverage_pct,
-        forecast_horizon_days, warning, source.
-    """
-    season = _normalize_season(season)
-
-    if season not in SEASON_MONTHS:
-        raise ValueError(
-            f"Unknown season '{season}'. Valid: {list(SEASON_MONTHS.keys())}"
-        )
-
-    raw = _fetch_raw_forecast(lat, lon)
-    series = _extract_series(raw)
-    result = _aggregate_to_season(series, season)
-
-    result["latitude"] = lat
-    result["longitude"] = lon
-    result["season"] = season
-    result["cached_at"] = datetime.now().isoformat()
-
-    return result
-
-
-def get_forecast_for_state(
-    state: str,
-    season: str,
-    months_ahead: int = 6,
-) -> Dict[str, Any]:
-    """Get seasonal forecast for an Indian state (cached).
-
-    Cache key: {state}_{season}_{YYYY-MM} — invalidates monthly.
-    TTL: 30 days.
-
-    Args:
-        state: Indian state name
-        season: Season name
-        months_ahead: Forecast horizon (default 6)
-
-    Returns:
-        Dict with weather features + forecast metadata.
-    """
-    season = _normalize_season(season)
+def get_forecast_for_state(state: str, season: str) -> Dict[str, Any]:
+    """Forecast weather for the current or next run of a season (cached)."""
+    season = season.strip().upper()
+    now = datetime.now()
     cache = _get_cache()
+    key = f"{state}_{season}"
+    entry = cache.get(key)
+    if entry and now - datetime.fromisoformat(entry["cached_at"]) < CACHE_TTL:
+        return copy.deepcopy(entry["forecast"])
 
-    # Monthly cache key
-    year_month = datetime.now().strftime("%Y-%m")
-    cache_key = f"{state}_{season}_{year_month}"
-
-    # Check cache
-    if cache_key in cache and _is_cache_valid(cache[cache_key]):
-        logger.debug("Forecast cache hit: %s", cache_key)
-        entry = cache[cache_key]
-        entry["cache_hit"] = True
-        return entry
-
-    # Fetch fresh
-    lat, lon = get_coordinates(state)
-    result = fetch_seasonal_forecast(lat, lon, season, months_ahead)
-    result["state"] = state
-    result["cache_key"] = cache_key
-    result["cache_hit"] = False
-
-    # Store in cache
-    cache[cache_key] = result
-    _save_cache(cache)
-
-    logger.info(
-        "Forecast cached: %s → %s (%s, %.0f%% coverage)",
-        cache_key,
-        result["forecast_confidence"],
-        season,
-        result["coverage_pct"],
+    # Fail before calling the network if the state or season is unknown.
+    season_range(state, season)
+    result = build_season_forecast(
+        state, season, _fetch_anomalies(*get_coordinates(state)), now.date()
     )
-
-    return result
-
-
-def get_forecast_with_historical_comparison(
-    state: str,
-    season: str,
-) -> Dict[str, Any]:
-    """Get forecast + delta vs NASA POWER historical baseline.
-
-    Returns forecast values with historical_delta dict showing
-    the difference for each feature.
-
-    Returns:
-        Forecast dict augmented with:
-          - historical_baseline: dict of historical weather values
-          - historical_delta: dict of (forecast - historical) per feature
-          - historical_delta_pct: dict of percentage differences
-    """
-    from src.components.weather_data import get_weather_for_state
-
-    forecast = get_forecast_for_state(state, season)
-
-    # Get historical baseline (trailing 365 days)
-    try:
-        historical = get_weather_for_state(state)
-    except Exception as exc:
-        logger.warning("Historical baseline unavailable for %s: %s", state, exc)
-        forecast["historical_baseline"] = None
-        forecast["historical_delta"] = None
-        return forecast
-
-    # Compute deltas
-    delta: Dict[str, float] = {}
-    delta_pct: Dict[str, float] = {}
-
-    for feat in FORECAST_FEATURES:
-        fc_val = forecast.get(feat, 0.0) or 0.0
-        hist_val = historical.get(feat, 0.0) or 0.0
-
-        diff = fc_val - hist_val
-        delta[feat] = round(diff, 2)
-
-        if abs(hist_val) > 0.01:
-            delta_pct[feat] = round(diff / abs(hist_val) * 100, 1)
-        else:
-            delta_pct[feat] = 0.0
-
-    forecast["historical_baseline"] = historical
-    forecast["historical_delta"] = delta
-    forecast["historical_delta_pct"] = delta_pct
-
-    return forecast
-
-
-# ===========================================================================
-#  Utility
-# ===========================================================================
-
-def get_cache_stats() -> Dict[str, Any]:
-    """Return forecast cache statistics."""
-    cache = _get_cache()
-    valid = sum(1 for v in cache.values() if _is_cache_valid(v))
-    return {
-        "total_entries": len(cache),
-        "valid_entries": valid,
-        "expired_entries": len(cache) - valid,
-        "cache_file": str(CACHE_PATH),
-        "cache_size_kb": round(CACHE_PATH.stat().st_size / 1024, 1) if CACHE_PATH.exists() else 0,
-        "ttl_days": CACHE_TTL_SECONDS // (24 * 3600),
-    }
-
-
-def clear_cache() -> None:
-    """Clear in-memory forecast cache."""
-    global _forecast_cache
-    _forecast_cache = None
-    logger.info("Forecast cache cleared from memory")
+    result["state"], result["season"] = state, season
+    cache[key] = {"cached_at": now.isoformat(), "forecast": result}
+    _save_cache(cache)
+    return copy.deepcopy(result)

@@ -8,7 +8,7 @@ Estimates the yield of 15 crops across 33 Indian states and union territories, i
 
 ## What it does
 
-You choose a crop, state, season, year and farm area. The app adds weather, irrigation and fertiliser figures for that state, and an XGBoost model returns a yield estimate.
+You choose a crop, state, season, year and farm area. The app adds growing-season weather, irrigation and fertiliser figures for that state, and an XGBoost model returns a yield estimate.
 
 - **Dashboard:** prediction, SHAP explanation, data charts and model accuracy, in four tabs.
 - **API:** 14 endpoints for predictions, weather, forecasts, risk and reference data.
@@ -20,10 +20,10 @@ Measured on 10,000 records held out from training (20%, stratified by crop).
 
 | Metric | Model | Simple average* |
 |---|---|---|
-| R² | 0.917 | 0.897 |
+| R² | 0.916 | 0.897 |
 | RMSE (q/ha) | 12.07 | 13.43 |
-| MAE (q/ha) | 5.57 | 5.74 |
-| MAPE | 40.8% | 34.3% |
+| MAE (q/ha) | 5.51 | 5.74 |
+| MAPE | 41.2% | 34.3% |
 
 \* The average training yield for the same crop, state and season.
 
@@ -31,29 +31,30 @@ The high overall R² comes mostly from telling crops apart: potatoes yield far m
 
 | Crop | Test records | Average yield (q/ha) | MAE (q/ha) | R² |
 |---|---|---|---|---|
-| Onion | 546 | 115.0 | 22.0 | 0.76 |
-| Potato | 537 | 127.7 | 26.2 | 0.75 |
-| Wheat | 596 | 21.4 | 4.5 | 0.67 |
-| Rapeseed and mustard | 585 | 7.6 | 2.1 | 0.56 |
-| Rice | 1,167 | 20.0 | 4.9 | 0.54 |
-| Maize | 1,055 | 21.3 | 6.0 | 0.54 |
-| Dry chillies | 506 | 12.4 | 4.3 | 0.51 |
-| Sunflower | 430 | 9.1 | 3.1 | 0.43 |
-| Groundnut | 672 | 11.7 | 3.1 | 0.31 |
-| Sesamum | 682 | 3.9 | 1.5 | 0.24 |
-| Moong | 784 | 4.6 | 1.5 | 0.23 |
-| Urad | 747 | 4.8 | 1.5 | 0.21 |
-| Jowar | 557 | 10.0 | 3.4 | 0.20 |
-| Gram | 564 | 8.1 | 2.2 | 0.18 |
-| Arhar (tur) | 572 | 7.8 | 2.9 | -0.03 |
+| Onion | 546 | 115.0 | 21.2 | 0.76 |
+| Potato | 537 | 127.7 | 25.9 | 0.75 |
+| Wheat | 596 | 21.4 | 4.6 | 0.67 |
+| Rapeseed and mustard | 585 | 7.6 | 2.1 | 0.59 |
+| Rice | 1,167 | 20.0 | 4.8 | 0.55 |
+| Maize | 1,055 | 21.3 | 6.0 | 0.55 |
+| Dry chillies | 506 | 12.4 | 4.4 | 0.50 |
+| Sunflower | 430 | 9.1 | 3.3 | 0.35 |
+| Groundnut | 672 | 11.7 | 3.0 | 0.34 |
+| Moong | 784 | 4.6 | 1.5 | 0.26 |
+| Urad | 747 | 4.8 | 1.4 | 0.25 |
+| Jowar | 557 | 10.0 | 3.4 | 0.22 |
+| Gram | 564 | 8.1 | 2.2 | 0.19 |
+| Sesamum | 682 | 3.9 | 1.6 | 0.11 |
+| Arhar (tur) | 572 | 7.8 | 2.8 | -0.02 |
 
 ### Limits
 
 - **State level, not field level.** Weather, irrigation and fertiliser are state averages.
 - **Records end in 2014.** Later varieties and practices are not reflected.
 - **Overrides are not advice.** You can enter your own irrigation and NPK values, but the model only saw one value per state. It cannot tell you what more water or fertiliser would add.
-- **Forecast mode is experimental.** The model was trained on full-year weather and forecast mode gives it one season's weather. It uses a single forecast run, and seasons beyond the 180-day window return an error.
-- **Four territories use fallback inputs.** Andaman and Nicobar Islands, Chandigarh, Dadra and Nagar Haveli, and Puducherry use weather from the centre of India and default irrigation.
+- **Weather moves the estimate only a little.** In testing, the model scored about the same with or without weather data. Expect a forecast to shift most estimates by less than 10%.
+- **Seasonal forecasts are uncertain.** They lose most of their skill after the first few weeks. The dashboard shows how much of a season is observed, forecast or assumed normal.
+- **Four territories use default irrigation and NPK values.** These are Andaman and Nicobar Islands, Chandigarh, Dadra and Nagar Haveli, and Puducherry.
 
 ## Quick start
 
@@ -106,11 +107,12 @@ Response (shortened):
 
 ```json
 {
-  "predicted_yield": 26.6809,
+  "predicted_yield": 28.9822,
   "crop": "RICE",
   "state": "Punjab",
   "season": "KHARIF",
   "weather_source": "historical",
+  "season_period": "Jun 2014 to Oct 2014",
   "irrigation_pct": 94.0,
   "irrigation_source": "state-avg",
   "npk_consumption": 248.0,
@@ -119,7 +121,7 @@ Response (shortened):
 }
 ```
 
-Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Add `?forecast=true` to use forecast weather. Names are not case-sensitive. An unknown name returns 422, and unavailable weather returns 503.
+Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Add `?forecast=true` to use forecast weather for the current or next run of the season; `crop_year` is then ignored. Names are not case-sensitive. An unknown name returns 422, and unavailable weather (including a season too far ahead to forecast) returns 503.
 
 | Method | Endpoint | Returns |
 |---|---|---|
@@ -128,7 +130,7 @@ Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Ad
 | GET | `/api/v1/model/info` | Model metadata |
 | GET | `/api/v1/model/metrics` | Accuracy, overall and per crop |
 | GET | `/api/v1/crops`, `/states`, `/seasons` | Supported values |
-| GET | `/api/v1/weather?state=X&year=Y` | Weather for a year, or the last 365 days |
+| GET | `/api/v1/weather?state=X&year=Y&season=Z` | Weather for a season, a year, or the last 365 days |
 | GET | `/api/v1/forecast?state=X&season=Y` | Seasonal forecast |
 | GET | `/api/v1/irrigation?state=X` | Irrigation coverage |
 | GET | `/api/v1/fertilizer?state=X`, `/fertilizer/all` | NPK use |
@@ -141,11 +143,28 @@ Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Ad
 3. **Model.** XGBoost regression, tuned with a 16-combination grid search and 3-fold cross-validation.
 4. **Explanation.** SHAP shows how much each feature moved a prediction.
 
+### Weather
+
+The model is trained on weather for the months each crop grows, not the calendar year:
+
+| Season | Months used for crop year 2014 |
+|---|---|
+| Autumn | May to Sep 2014 |
+| Kharif | Jun to Oct 2014 |
+| Winter | Jul to Dec 2014 |
+| Rabi | Nov 2014 to Mar 2015 |
+| Summer | Feb to May 2015 |
+| Whole year | Jun 2014 to May 2015 |
+
+Autumn and winter crops are mostly rice, named for when it is harvested.
+
+Forecast mode builds the same figures for the current or next season. It uses NASA POWER observations for days already past. For the next seven months it takes Open-Meteo's forecast of how far each month will differ from normal and adds that to the NASA normal, because raw forecast values are not bias-corrected. Later months are assumed normal. Results are kept within the range recorded since 1997.
+
 ```
 api/                  FastAPI service
 dashboard/            Streamlit app
 data/raw/             Crop, irrigation and fertiliser data
-data/weather_history.json   NASA POWER weather for every state and year
+data/weather_monthly.json   Monthly NASA POWER weather for every state
 docs/                 Project website
 models/               Trained model, preprocessor, schema and metrics
 scripts/              Schema, metrics, website data and checks
@@ -173,7 +192,6 @@ tests/                Offline test suite
 
 ## Roadmap
 
-- Train on seasonal weather so that forecast mode is reliable
 - District-level weather, irrigation and soil data
 - Satellite vegetation data (NDVI)
 - Hindi and Bengali in the dashboard
