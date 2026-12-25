@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "raw" / "crop_production_india.csv"
-DEFAULT_AREA = 1100.0  # median of the training data, if the file is missing
+DEFAULT_AREA = 946.0  # median of the training data, if the file is missing
 
 
 @lru_cache(maxsize=1)

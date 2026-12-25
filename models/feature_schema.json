@@ -93,13 +93,13 @@
   "crop_column": "crop",
   "state_column": "state",
   "stats_area": {
-    "min": 1.0,
+    "min": 0.0,
     "max": 877029.0,
-    "mean": 15610.8,
-    "median": 1100.0,
-    "std": 41455.8
+    "mean": 14992.3,
+    "median": 946.0,
+    "std": 40703.8
   },
-  "n_training_samples": 50000,
+  "n_training_samples": 214134,
   "unique_crop": [
     "ARHAR/TUR",
     "DRY CHILLIES",
@@ -178,6 +178,14 @@
     2011,
     2012,
     2013,
-    2014
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022
   ]
 }

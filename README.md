@@ -16,41 +16,43 @@ You choose a crop, state, season and year. The app adds the typical district cro
 
 ## Accuracy
 
-Measured on 10,000 records held out from training (20%, stratified by crop).
+Measured on 42,827 records held out from training (20%, stratified by crop).
 
 | Metric | Model | Simple average* |
 |---|---|---|
-| R² | 0.916 | 0.897 |
-| RMSE (q/ha) | 12.07 | 13.43 |
-| MAE (q/ha) | 5.51 | 5.74 |
-| MAPE | 41.2% | 34.3% |
+| R² | 0.930 | 0.888 |
+| RMSE (q/ha) | 12.41 | 15.64 |
+| MAE (q/ha) | 5.35 | 6.76 |
+| MAPE | 34.2% | 36.4% |
 
 \* The average training yield for the same crop, state and season.
 
-The high overall R² comes mostly from telling crops apart: potatoes yield far more than pulses. Within one crop, the model explains much less:
+The high overall R² comes mostly from telling crops apart: potatoes yield far more than pulses. Within one crop, the model explains less:
 
 | Crop | Test records | Average yield (q/ha) | MAE (q/ha) | R² |
 |---|---|---|---|---|
-| Onion | 546 | 115.0 | 21.2 | 0.76 |
-| Potato | 537 | 127.7 | 25.9 | 0.75 |
-| Wheat | 596 | 21.4 | 4.6 | 0.67 |
-| Rapeseed and mustard | 585 | 7.6 | 2.1 | 0.59 |
-| Rice | 1,167 | 20.0 | 4.8 | 0.55 |
-| Maize | 1,055 | 21.3 | 6.0 | 0.55 |
-| Dry chillies | 506 | 12.4 | 4.4 | 0.50 |
-| Sunflower | 430 | 9.1 | 3.3 | 0.35 |
-| Groundnut | 672 | 11.7 | 3.0 | 0.34 |
-| Moong | 784 | 4.6 | 1.5 | 0.26 |
-| Urad | 747 | 4.8 | 1.4 | 0.25 |
-| Jowar | 557 | 10.0 | 3.4 | 0.22 |
-| Gram | 564 | 8.1 | 2.2 | 0.19 |
-| Sesamum | 682 | 3.9 | 1.6 | 0.11 |
-| Arhar (tur) | 572 | 7.8 | 2.8 | -0.02 |
+| Potato | 2,413 | 133.5 | 24.0 | 0.82 |
+| Onion | 2,426 | 125.7 | 20.2 | 0.81 |
+| Wheat | 2,548 | 23.1 | 4.3 | 0.77 |
+| Dry chillies | 1,934 | 15.6 | 4.6 | 0.76 |
+| Maize | 4,751 | 24.6 | 5.9 | 0.72 |
+| Rice | 4,955 | 21.7 | 4.2 | 0.67 |
+| Rapeseed and mustard | 2,475 | 8.6 | 2.1 | 0.65 |
+| Sunflower | 1,619 | 9.8 | 2.4 | 0.63 |
+| Groundnut | 2,904 | 13.8 | 3.5 | 0.55 |
+| Moong | 3,465 | 5.3 | 1.5 | 0.49 |
+| Urad | 3,369 | 5.8 | 1.5 | 0.48 |
+| Sesamum | 2,937 | 4.3 | 1.4 | 0.45 |
+| Gram | 2,344 | 9.4 | 2.2 | 0.44 |
+| Jowar | 2,207 | 11.3 | 3.6 | 0.34 |
+| Arhar (tur) | 2,480 | 8.7 | 2.9 | 0.15 |
+
+Predicting years it has not seen is harder. A model trained on 1997–2018 and tested on 2019–2022 scored an R² of 0.901, against 0.881 for the simple average.
 
 ### Limits
 
 - **State level, not field level.** Weather, irrigation and fertiliser are state averages.
-- **Records end in 2014.** Later varieties and practices are not reflected.
+- **Records end with crop year 2022–23.** Later varieties and practices are not reflected.
 - **Overrides are not advice.** You can enter your own irrigation and NPK values, but the model only saw one value per state. It cannot tell you what more water or fertiliser would add.
 - **Weather moves the estimate only a little.** In testing, the model scored about the same with or without weather data. Expect a forecast to shift most estimates by less than 10%.
 - **Seasonal forecasts are uncertain.** They lose most of their skill after the first few weeks. The dashboard shows how much of a season is observed, forecast or assumed normal.
@@ -85,7 +87,9 @@ The tests need no network connection. They also check that the published metrics
 
 ### Retrain the model
 
-Run these in order. The last four steps keep the schema, metrics and website in step with the new model.
+To rebuild the training data, download the [source file](https://ckandev.indiadataportal.com/dataset/area-production-yield-apy) ("Crop Wise Area Production Yield") and run `python scripts/clean_crop_data.py path/to/file.csv`.
+
+Then run these in order. The last four steps keep the schema, metrics and website in step with the new model.
 
 ```bash
 python -m src.pipeline.train_pipeline
@@ -104,22 +108,22 @@ To host it free on Render, open [this setup link](https://render.com/deploy?repo
 ```bash
 curl -X POST "http://localhost:8000/api/v1/predict" \
   -H "Content-Type: application/json" \
-  -d '{"crop": "Rice", "state": "Punjab", "season": "Kharif", "crop_year": 2014, "area": 5}'
+  -d '{"crop": "Rice", "state": "Punjab", "season": "Kharif", "crop_year": 2022, "area": 5}'
 ```
 
 Response (shortened):
 
 ```json
 {
-  "predicted_yield": 36.822,
+  "predicted_yield": 41.0337,
   "crop": "RICE",
   "state": "Punjab",
   "season": "KHARIF",
   "area": 5.0,
-  "total_harvest": 184.11,
-  "district_area": 112500.0,
+  "total_harvest": 205.17,
+  "district_area": 117000.0,
   "weather_source": "historical",
-  "season_period": "Jun 2014 to Oct 2014",
+  "season_period": "Jun 2022 to Oct 2022",
   "irrigation_pct": 94.0,
   "irrigation_source": "state-avg",
   "npk_consumption": 248.0,
@@ -147,7 +151,7 @@ Optional fields are `irrigation_pct` (0–100) and `npk_kg_per_ha` (0–500). Ad
 
 ## How it works
 
-1. **Data.** 50,000 records sampled from a district-level dataset covering 1997–2014. Production is dropped, because yield is calculated from it.
+1. **Data.** 214,134 district records covering crop years 1997–2022. Cleaning removes "Total" rows, missing harvests and yields more than five times above or below the usual figure for the same crop, state and season. Production is dropped, because yield is calculated from it.
 2. **Features.** Crop, state, season, year and district crop area, plus four weather values, irrigation and NPK. Encoding turns these 11 inputs into 59 features.
 3. **Model.** XGBoost regression, tuned with a 16-combination grid search and 3-fold cross-validation.
 4. **Explanation.** SHAP shows how much each feature moved a prediction.
@@ -193,7 +197,7 @@ tests/                Offline test suite
 
 | Data | Source | Licence |
 |---|---|---|
-| Crop area and production | [Crop Production in India, Kaggle](https://www.kaggle.com/datasets/abhinand05/crop-production-in-india) | CC0 |
+| Crop area and production | Directorate of Economics and Statistics, Ministry of Agriculture, via [India Data Portal](https://ckandev.indiadataportal.com/dataset/area-production-yield-apy) | ODC Attribution |
 | Past weather | [NASA POWER](https://power.larc.nasa.gov/) | Public domain |
 | Seasonal forecast | [Weather data by Open-Meteo.com](https://open-meteo.com/) | CC BY 4.0 |
 | Irrigation coverage | Agriculture Census 2015-16 | Government of India |

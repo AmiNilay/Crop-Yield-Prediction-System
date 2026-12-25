@@ -84,7 +84,7 @@ def test_forecast_prediction_is_labelled_forecast(
     body = predict(client, "?forecast=true").json()
     assert body["weather_source"] == "forecast"
     assert body["weather"] == complete_weather
-    assert body["crop_year"] == 2014
+    assert body["crop_year"] == 2022
     assert body["yield_delta"] == pytest.approx(
         body["predicted_yield"] - body["normal_yield"], abs=0.001
     )
@@ -106,10 +106,12 @@ def test_every_estimate_matches_the_website(client):
     for crop, states in site["combos"].items():
         for state, seasons in states.items():
             for season, values in seasons.items():
-                body = predict(client, crop=crop, state=state, season=season).json()
+                body = predict(
+                    client, crop=crop, state=state, season=season, crop_year=site["year"]
+                ).json()
                 assert body["predicted_yield"] == pytest.approx(values[3], abs=0.0501)
                 checked += 1
-    assert checked > 500
+    assert checked > 700
 
 
 def test_farm_area_only_changes_the_total(client):
@@ -124,4 +126,4 @@ def test_swagger_example_works(client):
     example = schema["components"]["schemas"]["PredictionRequest"]["example"]
     body = client.post("/api/v1/predict", json=example).json()
     assert body["irrigation_source"] == body["npk_source"] == "state-avg"
-    assert round(body["predicted_yield"], 1) == 36.8
+    assert round(body["predicted_yield"], 1) == 41.0

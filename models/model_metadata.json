@@ -1,160 +1,160 @@
 {
-  "model_version": "4.0.0",
-  "created_at": "2026-12-24T19:52:39Z",
+  "model_version": "5.0.0",
+  "created_at": "2026-12-24T21:12:21Z",
   "model_type": "XGBRegressor",
   "framework": "xgboost 3.2.0",
   "random_seed": 42,
   "hyperparameters": {
-    "learning_rate": 0.1,
-    "max_depth": 5,
-    "n_estimators": 100,
+    "learning_rate": 0.05,
+    "max_depth": 7,
+    "n_estimators": 300,
     "subsample": 0.8
   },
   "training_data": {
-    "n_train": 40000,
-    "n_test": 10000,
+    "n_train": 171307,
+    "n_test": 42827,
     "n_features": 59,
     "split": "80/20 (seed=42)"
   },
   "evaluation": {
     "test_metrics": {
-      "rmse": 12.069,
-      "mae": 5.5079,
-      "r2": 0.9165,
-      "mape": 41.21
+      "rmse": 12.407,
+      "mae": 5.3456,
+      "r2": 0.9296,
+      "mape": 34.21
     },
     "grid_search_cv": 3,
-    "grid_search_best_score": 0.9061,
+    "grid_search_best_score": 0.9193,
     "baseline": {
       "description": "average yield of the same crop, state and season",
-      "rmse": 13.4287,
-      "mae": 5.7437,
-      "r2": 0.8966,
-      "mape": 34.31
+      "rmse": 15.6412,
+      "mae": 6.764,
+      "r2": 0.8881,
+      "mape": 36.35
     },
-    "n_train": 40000,
-    "n_test": 10000,
+    "n_train": 171307,
+    "n_test": 42827,
     "split": "80/20 stratified by crop (seed=42), as in training",
     "per_crop": {
       "ARHAR/TUR": {
-        "n": 572,
-        "mean_yield": 7.8,
-        "rmse": 3.7045,
-        "mae": 2.8363,
-        "r2": -0.0226,
-        "mape": 56.04
+        "n": 2480,
+        "mean_yield": 8.74,
+        "rmse": 3.96,
+        "mae": 2.876,
+        "r2": 0.1541,
+        "mape": 47.75
       },
       "DRY CHILLIES": {
-        "n": 506,
-        "mean_yield": 12.43,
-        "rmse": 7.1035,
-        "mae": 4.4066,
-        "r2": 0.4969,
-        "mape": 48.39
+        "n": 1934,
+        "mean_yield": 15.58,
+        "rmse": 7.492,
+        "mae": 4.5509,
+        "r2": 0.7612,
+        "mape": 43.53
       },
       "GRAM": {
-        "n": 564,
-        "mean_yield": 8.12,
-        "rmse": 2.8438,
-        "mae": 2.2397,
-        "r2": 0.1886,
-        "mape": 36.95
+        "n": 2344,
+        "mean_yield": 9.42,
+        "rmse": 2.8652,
+        "mae": 2.168,
+        "r2": 0.4356,
+        "mape": 29.36
       },
       "GROUNDNUT": {
-        "n": 672,
-        "mean_yield": 11.73,
-        "rmse": 4.0443,
-        "mae": 2.9984,
-        "r2": 0.3393,
-        "mape": 31.17
+        "n": 2904,
+        "mean_yield": 13.82,
+        "rmse": 4.9034,
+        "mae": 3.477,
+        "r2": 0.5534,
+        "mape": 31.59
       },
       "JOWAR": {
-        "n": 557,
-        "mean_yield": 9.97,
-        "rmse": 4.4047,
-        "mae": 3.3771,
-        "r2": 0.2151,
-        "mape": 50.48
+        "n": 2207,
+        "mean_yield": 11.28,
+        "rmse": 5.0789,
+        "mae": 3.5616,
+        "r2": 0.3428,
+        "mape": 41.19
       },
       "MAIZE": {
-        "n": 1055,
-        "mean_yield": 21.34,
-        "rmse": 8.4017,
-        "mae": 6.0412,
-        "r2": 0.5463,
-        "mape": 35.96
+        "n": 4751,
+        "mean_yield": 24.64,
+        "rmse": 8.6448,
+        "mae": 5.8824,
+        "r2": 0.7193,
+        "mape": 31.87
       },
       "MOONG(GREEN GRAM)": {
-        "n": 784,
-        "mean_yield": 4.58,
-        "rmse": 1.92,
-        "mae": 1.4834,
-        "r2": 0.2575,
-        "mape": 48.67
+        "n": 3465,
+        "mean_yield": 5.27,
+        "rmse": 1.9599,
+        "mae": 1.4545,
+        "r2": 0.4911,
+        "mape": 36.6
       },
       "ONION": {
-        "n": 546,
-        "mean_yield": 114.96,
-        "rmse": 32.4507,
-        "mae": 21.1723,
-        "r2": 0.7575,
-        "mape": 24.34
+        "n": 2426,
+        "mean_yield": 125.66,
+        "rmse": 34.6744,
+        "mae": 20.1906,
+        "r2": 0.8103,
+        "mape": 26.48
       },
       "POTATO": {
-        "n": 537,
-        "mean_yield": 127.7,
-        "rmse": 35.1814,
-        "mae": 25.8875,
-        "r2": 0.7478,
-        "mape": 29.45
+        "n": 2413,
+        "mean_yield": 133.52,
+        "rmse": 33.6065,
+        "mae": 23.9813,
+        "r2": 0.8208,
+        "mape": 27.46
       },
       "RAPESEED &MUSTARD": {
-        "n": 585,
-        "mean_yield": 7.56,
-        "rmse": 2.6379,
-        "mae": 2.0975,
-        "r2": 0.5916,
-        "mape": 45.96
+        "n": 2475,
+        "mean_yield": 8.57,
+        "rmse": 2.7742,
+        "mae": 2.1197,
+        "r2": 0.6528,
+        "mape": 35.53
       },
       "RICE": {
-        "n": 1167,
-        "mean_yield": 19.98,
-        "rmse": 6.0483,
-        "mae": 4.7861,
-        "r2": 0.5515,
-        "mape": 35.88
+        "n": 4955,
+        "mean_yield": 21.69,
+        "rmse": 5.4967,
+        "mae": 4.2116,
+        "r2": 0.6671,
+        "mape": 27.26
       },
       "SESAMUM": {
-        "n": 682,
-        "mean_yield": 3.86,
-        "rmse": 2.0723,
-        "mae": 1.5931,
-        "r2": 0.1121,
-        "mape": 62.13
+        "n": 2937,
+        "mean_yield": 4.32,
+        "rmse": 1.9211,
+        "mae": 1.3814,
+        "r2": 0.4477,
+        "mape": 45.44
       },
       "SUNFLOWER": {
-        "n": 430,
-        "mean_yield": 9.09,
-        "rmse": 4.0213,
-        "mae": 3.2588,
-        "r2": 0.3523,
-        "mape": 49.67
+        "n": 1619,
+        "mean_yield": 9.75,
+        "rmse": 3.2792,
+        "mae": 2.4082,
+        "r2": 0.6288,
+        "mape": 36.54
       },
       "URAD": {
-        "n": 747,
-        "mean_yield": 4.81,
-        "rmse": 1.8189,
-        "mae": 1.4116,
-        "r2": 0.2508,
-        "mape": 41.61
+        "n": 3369,
+        "mean_yield": 5.79,
+        "rmse": 2.0653,
+        "mae": 1.5224,
+        "r2": 0.4764,
+        "mape": 36.15
       },
       "WHEAT": {
-        "n": 596,
-        "mean_yield": 21.37,
-        "rmse": 5.9035,
-        "mae": 4.5559,
-        "r2": 0.666,
-        "mape": 28.3
+        "n": 2548,
+        "mean_yield": 23.15,
+        "rmse": 5.5077,
+        "mae": 4.2886,
+        "r2": 0.7658,
+        "mape": 25.46
       }
     },
     "features": {

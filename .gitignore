@@ -22,7 +22,7 @@ env/
 logs/
 *.log
 
-# Data (user downloads from Kaggle)
+# Data (large source downloads)
 data/raw/
 data/processed/
 data/external/

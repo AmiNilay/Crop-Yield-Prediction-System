@@ -18,7 +18,7 @@ from src.utils.evaluation import regression_metrics
 # ---------------------------------------------------------------------------
 RANDOM_SEED: int = 42
 R2_THRESHOLD: float = 0.1
-MODEL_VERSION: str = "4.0.0"
+MODEL_VERSION: str = "5.0.0"
 
 
 @dataclass
@@ -54,9 +54,9 @@ class ModelTrainer:
             xgb_model = xgb.XGBRegressor(random_state=RANDOM_SEED)
 
             param_grid: Dict[str, list] = {
-                "n_estimators": [50, 100],
+                "n_estimators": [100, 300],
                 "learning_rate": [0.1, 0.05],
-                "max_depth": [3, 5],
+                "max_depth": [5, 7],
                 "subsample": [0.8, 1.0],
             }
 
@@ -64,7 +64,7 @@ class ModelTrainer:
                 estimator=xgb_model,
                 param_grid=param_grid,
                 cv=3,
-                n_jobs=-1,
+                n_jobs=1,  # XGBoost already uses every core; copies would exhaust memory
                 verbose=2,
                 scoring="r2",
             )

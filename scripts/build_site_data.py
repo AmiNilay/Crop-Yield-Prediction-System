@@ -2,7 +2,7 @@
 
 Run after scripts/compute_metrics.py. For each crop/state/season with at least
 MIN_RECORDS records it stores the recorded yields and the model's estimate for
-2014 at the median recorded area.
+2022 at the median recorded area.
 """
 
 import json
@@ -22,7 +22,7 @@ from src.components.irrigation_data import enrich_dataframe_with_irrigation
 from src.components.season_weather import add_season_weather
 
 MIN_RECORDS = 10
-YEAR = 2014
+YEAR = 2022
 KEYS = ["crop", "state", "season"]
 
 

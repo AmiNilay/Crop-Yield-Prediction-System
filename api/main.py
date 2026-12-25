@@ -111,14 +111,14 @@ class PredictionRequest(BaseModel):
     # would be sent as made-up numbers.
     model_config = ConfigDict(json_schema_extra={"example": {
         "crop": "Rice", "state": "Punjab", "season": "Kharif",
-        "crop_year": 2014, "area": 5,
+        "crop_year": 2022, "area": 5,
     }})
 
     crop: str = Field(..., examples=["RICE"])
     state: str = Field(..., examples=["Punjab"])
     season: str = Field(..., examples=["KHARIF"])
     crop_year: int = Field(
-        2014, ge=1997, le=2015, examples=[2010],
+        2022, ge=1997, le=2022, examples=[2018],
         description=(
             "Year the season starts in (SUMMER falls in the next calendar "
             "year). Ignored with forecast=true, which uses the latest "
@@ -167,7 +167,7 @@ class PredictionResponse(BaseModel):
         None, description="Forecast mode: estimate if the weather were normal"
     )
     yield_delta: Optional[float] = None
-    model_version: str = "4.0.0"
+    model_version: str = "5.0.0"
     unit: str = "Quintal/Hectare"
 
 
@@ -373,7 +373,7 @@ app = FastAPI(
     openapi_tags=OPENAPI_TAGS,
     license_info={"name": "MIT", "identifier": "MIT"},
     swagger_ui_parameters={"defaultModelsExpandDepth": -1},
-    version="4.0.0",
+    version="5.0.0",
     lifespan=lifespan,
 )
 
@@ -731,7 +731,7 @@ async def predict_yield(
             season_period = fc.get("season_period")
             # The model cannot extrapolate its year trend past the training data.
             years = (state.schema or {}).get("unique_crop_year")
-            request.crop_year = int(max(years)) if years else 2014
+            request.crop_year = int(max(years)) if years else 2022
         else:
             weather = get_season_weather(
                 request.state, request.season, request.crop_year
@@ -824,7 +824,7 @@ async def predict_yield(
             except Exception:
                 pass
 
-        version = "4.0.0"
+        version = "5.0.0"
         if state.metadata:
             version = state.metadata.get("model_version", version)
 

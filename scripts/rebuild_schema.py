@@ -147,7 +147,7 @@ def main():
         "crop_column": "crop" if "crop" in feature_columns else None,
         "state_column": "state" if "state" in feature_columns else None,
         "stats_area": stats_area,
-        "n_training_samples": 50000,
+        "n_training_samples": len(df) if unique else None,
         **unique,
     }
 

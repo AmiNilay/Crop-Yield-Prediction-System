@@ -55,8 +55,8 @@ def test_all_state_risk_loads_only_on_request(app, monkeypatch, complete_weather
 
 def test_model_tab_reports_held_out_metrics(app):
     values = {m.label: m.value for m in app.metric}
-    assert values["R\u00b2 Score"] == "0.9165"
-    assert any("10,000 records held out" in m.value for m in app.markdown)
+    assert values["R\u00b2 Score"] == "0.9296"
+    assert any("42,827 records held out" in m.value for m in app.markdown)
 
 
 def test_forecast_prediction_shows_the_forecast_season(app, monkeypatch):
@@ -85,10 +85,10 @@ def test_explanation_is_exact_and_repeatable(app):
         return values, table
 
     values, table = explain()
-    assert values["Baseline"] == "23.54 q/ha"
+    assert values["Baseline"] == "26.56 q/ha"
     predicted = values["Final Prediction"].split()[0]
     assert f"<h2>{float(predicted):.1f}</h2>" in yield_cards(app)[0].value
-    total = 23.54 + table["SHAP Value"].sum()
+    total = 26.56 + table["SHAP Value"].sum()
     assert total == pytest.approx(float(predicted), abs=0.05)
 
     again, table_again = explain()

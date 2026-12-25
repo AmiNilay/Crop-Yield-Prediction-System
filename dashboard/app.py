@@ -472,6 +472,10 @@ def shap_contributions(booster, X_arr, feature_names, inputs) -> Tuple[np.ndarra
     return np.array(list(totals.values())), float(row[-1])
 
 
+# Most points a scatter chart sends to the browser.
+MAX_POINTS = 5000
+
+
 @st.cache_data
 def load_dataset():
     """Load dataset for Data Insights tab. Returns None if unavailable (cloud-safe)."""
@@ -633,7 +637,7 @@ use_forecast = False
 
 with st.sidebar:
     st.markdown("## Crop Yield Predictor")
-    st.caption("50K district-level records \u00b7 Historical + Forecast")
+    st.caption("214K district-level records \u00b7 Historical + Forecast")
     st.divider()
 
     if not SCHEMA_OK:
@@ -669,9 +673,9 @@ with st.sidebar:
                 user_inputs[col] = st.text_input(friendly_name(col), value="")
 
         # Year slider
-        year_options = schema.get("unique_crop_year", list(range(1997, 2015)))
+        year_options = schema.get("unique_crop_year", list(range(1997, 2023)))
         if not year_options:
-            year_options = list(range(1997, 2015))
+            year_options = list(range(1997, 2023))
         if use_forecast:
             # The model cannot extrapolate its year trend past the training data.
             year_val = int(max(year_options))
@@ -872,7 +876,7 @@ with st.sidebar:
 st.markdown(
     '<div class="hero"><div><h1>What yield can you expect?</h1>'
     "<p>Estimates for 15 crops in 33 states and union territories, from "
-    "50,000 district harvest records.</p></div></div>",
+    "214,000 district harvest records.</p></div></div>",
     unsafe_allow_html=True,
 )
 
@@ -1177,7 +1181,7 @@ with tab_predict:
         st.markdown(
             '<div class="steps">'
             "<div><h3>Choose the weather</h3><p>Use a past season from 1997 to "
-            "2014, or a forecast for the next one.</p></div>"
+            "2022, or a forecast for the next one.</p></div>"
             "<div><h3>Describe the crop</h3><p>Pick the crop, state and season, "
             "then your farm's area for the total harvest.</p></div>"
             "<div><h3>Press Predict Yield</h3><p>See the estimate next to recorded "
@@ -1312,7 +1316,7 @@ with tab_shap:
 
 # =====================  TAB 3 — DATA INSIGHTS  ===========================
 with tab_data:
-    st.markdown("#### Dataset Insights (50K rows)")
+    st.markdown("#### Dataset Insights (214K rows)")
 
     if not DATA_OK:
         st.warning(
@@ -1436,15 +1440,22 @@ with tab_data:
 
         if target_col and target_col in df.columns:
             with st.expander("Yield Distribution"):
-                fig_hist = px.histogram(
-                    df,
+                # Count here: sending every row would slow the browser.
+                edges = np.histogram_bin_edges(df[target_col], bins=50)
+                centres = (edges[:-1] + edges[1:]) / 2
+                bins = np.clip(
+                    np.digitize(df[target_col], edges) - 1, 0, len(centres) - 1
+                )
+                counts = (
+                    df.assign(**{target_col: centres[bins]})
+                    .groupby([crop_col, target_col], as_index=False)
+                    .size()
+                )
+                fig_hist = px.bar(
+                    counts,
                     x=target_col,
-                    nbins=50,
-                    color=(
-                        crop_col
-                        if crop_col and crop_col in df.columns
-                        else None
-                    ),
+                    y="size",
+                    color=crop_col,
                     opacity=0.7,
                     color_discrete_sequence=px.colors.qualitative.Set2,
                 )
@@ -1481,7 +1492,7 @@ with tab_data:
                         format_func=lambda x: wx_labels.get(x, x),
                     )
                     fig_wx = px.scatter(
-                        df,
+                        df.sample(min(MAX_POINTS, len(df)), random_state=0),
                         x=wx_col,
                         y=target_col,
                         color=(
@@ -1694,17 +1705,16 @@ with tab_info:
         col_sc, col_re = st.columns(2)
         with col_sc:
             st.markdown("##### Predicted vs Actual")
+            shown = pd.DataFrame({k: metrics[k] for k in ("y_true", "y_pred")})
+            shown = shown.sample(min(MAX_POINTS, len(shown)), random_state=0)
             fig_pvsa = go.Figure()
             fig_pvsa.add_trace(
                 go.Scatter(
-                    x=metrics["y_true"],
-                    y=metrics["y_pred"],
+                    x=shown["y_true"],
+                    y=shown["y_pred"],
                     mode="markers",
                     marker=dict(
-                        color=(
-                            np.array(metrics["y_pred"])
-                            - np.array(metrics["y_true"])
-                        ),
+                        color=shown["y_pred"] - shown["y_true"],
                         colorscale=["#b5472f", "#e6d9ae", "#2f7d4f"],
                         size=5,
                         opacity=0.6,
@@ -1743,15 +1753,17 @@ with tab_info:
                 legend=dict(bgcolor="rgba(0,0,0,0)", orientation="h", y=1.12),
             )
             st.plotly_chart(fig_pvsa, width="stretch")
+            st.caption(f"A random {len(shown):,} of the held-out records.")
 
         with col_re:
             st.markdown("##### Residual Distribution")
             residuals = np.array(metrics["y_pred"]) - np.array(
                 metrics["y_true"]
             )
-            fig_resid = px.histogram(
-                x=residuals,
-                nbins=50,
+            counts, edges = np.histogram(residuals, bins=50)
+            fig_resid = px.bar(
+                x=(edges[:-1] + edges[1:]) / 2,
+                y=counts,
                 color_discrete_sequence=["#2f7d4f"],
                 opacity=0.8,
             )
@@ -1787,7 +1799,7 @@ with tab_info:
     st.divider()
     col_a, col_b, col_c = st.columns(3)
     with col_a:
-        st.metric("Model", "XGBRegressor v4.0")
+        st.metric("Model", "XGBRegressor v5.0")
     with col_b:
         if HAS_XGB:
             st.metric("XGBoost", xgb.__version__)
@@ -1800,7 +1812,7 @@ with tab_info:
             """
             | Feature | Source | License |
             |---------|--------|---------|
-            | Crop yields | Kaggle "Crop Production in India" (246K, sampled 50K) | CC0 |
+            | Crop yields | Directorate of Economics and Statistics, via [India Data Portal](https://ckandev.indiadataportal.com/dataset/area-production-yield-apy) (1997\u20132022) | ODC-By |
             | Historical weather | NASA POWER API (growing-season averages per state) | Public Domain |
             | Seasonal forecast | Open-Meteo Seasonal Forecast (ECMWF SEAS5) | CC-BY 4.0 |
             | Irrigation | Agriculture Census 2015-16 | Govt. of India |
@@ -1878,7 +1890,7 @@ with tab_info:
 
 st.divider()
 st.caption(
-    "Crop Yield Prediction v4.0.0 \u00b7 50K district-level records "
+    "Crop Yield Prediction v5.0.0 \u00b7 214K district-level records "
     "\u00b7 Historical: NASA POWER \u00b7 Forecast: Open-Meteo (CC-BY 4.0) "
     "\u00b7 Inputs: Irrigation + NPK (overridable) "
     "\u00b7 Built with Streamlit, XGBoost, SHAP"

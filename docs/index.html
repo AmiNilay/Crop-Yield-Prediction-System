@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crop Yield Predictor: yield estimates for Indian states</title>
-<meta name="description" content="Estimate the yield of 15 crops across 33 Indian states and union territories, from a model built on 50,000 district harvest records. Free, with accuracy shown for every crop.">
+<meta name="description" content="Estimate the yield of 15 crops across 33 Indian states and union territories, from a model built on 214,000 district harvest records. Free, with accuracy shown for every crop.">
 <meta property="og:title" content="Crop Yield Predictor">
 <meta property="og:description" content="Pick a crop, state and season to see the model's estimate next to recorded yields.">
 <meta property="og:type" content="website">
@@ -41,7 +41,7 @@
   <main id="main" class="hero wrap">
     <div class="intro">
       <h1 data-t="h1">What yield can you expect?</h1>
-      <p data-t="lead">Pick a crop, state and season. The estimate comes from a model built on 50,000 district harvest records from 1997 to 2014.</p>
+      <p data-t="lead">Pick a crop, state and season. The estimate comes from a model built on 214,000 district harvest records from 1997 to 2022.</p>
       <p class="cta"><a class="button" href="https://crop-yield-predictor-system.streamlit.app" data-t="cta">Enter your own farm details</a>
       <span data-t="ctaNote">Free, no sign-up</span></p>
     </div>
@@ -55,7 +55,7 @@
 
     <section class="answer" aria-live="polite">
       <p class="figure"><strong id="estimate">–</strong> <span data-t="unit">quintals per hectare</span></p>
-      <p class="note" data-t="estimateNote">Model estimate for a district-sized area, using the 2014 season's weather</p>
+      <p class="note" data-t="estimateNote">Model estimate for a district-sized area, using the 2022 season's weather</p>
       <div class="row" id="row" aria-hidden="true"></div>
       <div class="scale" aria-hidden="true"><span id="scaleMin">0</span><span id="scaleMax"></span></div>
       <p id="context"></p>
@@ -68,7 +68,7 @@
 <section class="wrap split" id="accuracy">
   <div>
     <h2 data-t="accuracyTitle">How close does it get?</h2>
-    <p data-t="accuracyBody">We tested the model on 10,000 records it had never seen. The bars show its average miss for each crop, as a share of that crop's average yield. Shorter is better.</p>
+    <p data-t="accuracyBody">We tested the model on 42,827 records it had never seen. The bars show its average miss for each crop, as a share of that crop's average yield. Shorter is better.</p>
     <p id="r2Text"></p>
     <p data-t="pulses">For pulses such as arhar, moong and urad, treat the estimate as a rough guide only.</p>
   </div>
@@ -82,7 +82,7 @@
 <section class="deep" id="inputs"><div class="wrap">
   <h2 data-t="inputsTitle">What goes into an estimate</h2>
   <dl class="inputs">
-    <div><dt><svg viewBox="0 0 112 112" fill="none" aria-hidden="true"><path d="M56 104V24" stroke="#7cc08a" stroke-width="4"/><path d="M56 100Q30 92 24 66Q50 70 56 100ZM56 92Q82 84 88 58Q62 62 56 92Z" fill="#7cc08a"/><g fill="#ffc93c"><ellipse cx="47" cy="30" rx="6" ry="11" transform="rotate(-28 47 30)"/><ellipse cx="65" cy="30" rx="6" ry="11" transform="rotate(28 65 30)"/><ellipse cx="47" cy="44" rx="6" ry="11" transform="rotate(-28 47 44)"/><ellipse cx="65" cy="44" rx="6" ry="11" transform="rotate(28 65 44)"/><ellipse cx="47" cy="58" rx="6" ry="11" transform="rotate(-28 47 58)"/><ellipse cx="65" cy="58" rx="6" ry="11" transform="rotate(28 65 58)"/><ellipse cx="56" cy="16" rx="6" ry="11"/></g></svg><span data-t="in1">Harvest records</span></dt><dd data-t="in1b">Area and production by crop, district, season and year, from the Crop Production in India dataset on Kaggle.</dd></div>
+    <div><dt><svg viewBox="0 0 112 112" fill="none" aria-hidden="true"><path d="M56 104V24" stroke="#7cc08a" stroke-width="4"/><path d="M56 100Q30 92 24 66Q50 70 56 100ZM56 92Q82 84 88 58Q62 62 56 92Z" fill="#7cc08a"/><g fill="#ffc93c"><ellipse cx="47" cy="30" rx="6" ry="11" transform="rotate(-28 47 30)"/><ellipse cx="65" cy="30" rx="6" ry="11" transform="rotate(28 65 30)"/><ellipse cx="47" cy="44" rx="6" ry="11" transform="rotate(-28 47 44)"/><ellipse cx="65" cy="44" rx="6" ry="11" transform="rotate(28 65 44)"/><ellipse cx="47" cy="58" rx="6" ry="11" transform="rotate(-28 47 58)"/><ellipse cx="65" cy="58" rx="6" ry="11" transform="rotate(28 65 58)"/><ellipse cx="56" cy="16" rx="6" ry="11"/></g></svg><span data-t="in1">Harvest records</span></dt><dd data-t="in1b">Area and production by crop, district, season and year, from the Ministry of Agriculture's Directorate of Economics and Statistics.</dd></div>
     <div><dt><svg viewBox="0 0 112 112" fill="none" aria-hidden="true"><circle cx="70" cy="42" r="24" fill="#ffc93c"/><path d="M22 76C10 76 8 56 24 54C26 36 52 34 58 50C72 44 86 56 80 70C78 75 74 76 70 76Z" fill="#fff"/><path d="M30 84L25 97M46 84L41 97M62 84L57 97" stroke="#8fd0ee" stroke-width="5" stroke-linecap="round"/></svg><span data-t="in2">Weather</span></dt><dd data-t="in2b">Temperature, rainfall, humidity and sunlight for each state over the months the crop grows, from NASA POWER.</dd></div>
     <div><dt><svg viewBox="0 0 112 112" fill="none" aria-hidden="true"><path d="M4 66C30 54 82 54 108 66V104H4Z" fill="#7cc08a"/><path d="M50 59H62C58 76 84 84 78 104H30C34 84 54 78 50 59Z" fill="#8fd0ee"/><path d="M56 8C66 24 72 30 72 39A16 16 0 0 1 40 39C40 30 46 24 56 8Z" fill="#d5edf0"/><path d="M56 8C66 24 72 30 72 39A16 16 0 0 1 56 55Z" fill="#8fd0ee"/></svg><span data-t="in3">Irrigation</span></dt><dd data-t="in3b">The share of farmland that is irrigated in each state, from the Agriculture Census 2015-16.</dd></div>
     <div><dt><svg viewBox="0 0 112 112" fill="none" aria-hidden="true"><path d="M30 34H82C92 56 94 84 86 104H26C18 84 20 56 30 34Z" fill="#f1dfb6"/><path d="M62 34H82C92 56 94 84 86 104H66C76 82 74 56 62 34Z" fill="#d9bf87"/><path d="M28 18Q56 26 84 18L80 36H32Z" fill="#d9bf87"/><path d="M31 33H81V39H31Z" fill="#b5643c"/><path d="M56 92V70M56 80Q40 78 38 62Q54 62 56 80ZM56 76Q72 74 74 58Q58 58 56 76Z" fill="#2f7d4f" stroke="#2f7d4f" stroke-width="2"/></svg><span data-t="in4">Fertiliser</span></dt><dd data-t="in4b">Average NPK use per hectare in each state, from the Department of Fertilizers.</dd></div>
@@ -108,7 +108,7 @@
   <h2 data-t="limitsTitle">What it can't tell you</h2>
   <ul class="limits">
     <li><strong data-t="l1">How your own field will do.</strong> <span data-t="l1b">Weather, irrigation and fertiliser are state averages, so two farms in the same state get nearly the same answer.</span></li>
-    <li><strong data-t="l2">What has changed since 2014.</strong> <span data-t="l2b">The records stop there, so newer varieties and methods are missing.</span></li>
+    <li><strong data-t="l2">What has changed since 2022.</strong> <span data-t="l2b">The records stop there, so the newest varieties and methods are missing.</span></li>
     <li><strong data-t="l3">What more water or fertiliser would add.</strong> <span data-t="l3b">You can change these in the dashboard, but the model has not learned their effect on a single farm.</span></li>
     <li><strong data-t="l4">Exactly how next season will go.</strong> <span data-t="l4b">The dashboard can use a seasonal forecast, but such forecasts are uncertain beyond a few weeks and usually move the estimate by less than 10%.</span></li>
   </ul>
@@ -122,7 +122,7 @@
     <a href="https://www.linkedin.com/in/nilay-naha/">LinkedIn</a>
     <a href="mailto:niloynaha2003@gmail.com" data-t="fMail">Email</a>
   </nav>
-  <p class="sources"><span data-t="sources">Data:</span> <a href="https://www.kaggle.com/datasets/abhinand05/crop-production-in-india">Crop Production in India</a>, <a href="https://power.larc.nasa.gov/">NASA POWER</a>, <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (CC BY 4.0)</p>
+  <p class="sources"><span data-t="sources">Data:</span> <a href="https://ckandev.indiadataportal.com/dataset/area-production-yield-apy">Directorate of Economics and Statistics, via India Data Portal</a> (ODC-By), <a href="https://power.larc.nasa.gov/">NASA POWER</a>, <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (CC BY 4.0)</p>
 </div></footer>
 
 <script src="scene.js"></script>
